@@ -1,0 +1,15 @@
+# Секреты
+.env
+
+# Персональные данные и выгрузки заказчика
+clients.json
+clientsPretty.json
+goods.xlsx
+goods.json
+
+# Логи вебхука: содержат application_token и данные сделок
+public/logs/*.log
+public/logs/*.log.*
+
+# Отчёты запусков и карты соответствий
+var/
