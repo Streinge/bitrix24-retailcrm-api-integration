@@ -17,6 +17,8 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/src/Env.php';
 require_once dirname(__DIR__) . '/src/Normalize.php';
 require_once dirname(__DIR__) . '/src/Bitrix24.php';
+require_once dirname(__DIR__) . '/src/RetailCrm.php';
+require_once dirname(__DIR__) . '/src/Db.php';
 
 Env::load();
 

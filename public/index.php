@@ -1,25 +1,19 @@
 <?php
 /**
- * Обработчик исходящего вебхука Битрикс24.
- * URL: https://winnerskc.ru/retailCRM_Birix_integration/updateOrder.php
+ * Приёмник исходящих вебхуков Битрикс24.
+ * URL: https://winnerskc.ru/retailCRM_Birix_integration/public/index.php
  *
- * Задача этой версии — принять запрос, мгновенно ответить 200
- * и записать всё содержимое в лог для разбора структуры данных.
+ * Задача: принять запрос, мгновенно ответить 200 и положить событие в очередь.
+ * Разбором занимается воркер — здесь никаких обращений к API.
+ *
+ * Почему 200 сразу и до всякой работы:
+ *   Битрикс24 отключает обработчик события, если URL перестал отвечать.
+ *   Ответ отдаём через fastcgi_finish_request и дальше работаем в фоне.
+ *
+ * Обрабатываемые события: ONCRMDEALADD (менеджер создал сделку)
+ *                          ONCRMDEALUPDATE (менеджер изменил сделку).
+ * Вебхук присылает только ID сделки — данные дочитывает воркер по REST.
  */
-
-// ---------- НАСТРОЙКИ ----------
-
-// Каталог для логов. Лучше вынести ВЫШЕ корня сайта, например:
-// $logDir = dirname($_SERVER['DOCUMENT_ROOT']) . '/b24_logs';
-$logDir = __DIR__ . '/logs';
-
-// Код авторизации исходящего вебхука (application_token).
-// Пока не получен от заказчика — оставить пустым: запросы будут
-// логироваться, но помечаться как непроверенные.
-$expectedToken = '';
-
-// Максимальный размер лога до ротации, байт (5 МБ).
-$maxLogSize = 5 * 1024 * 1024;
 
 // ---------- ОТВЕЧАЕМ 200 НЕМЕДЛЕННО ----------
 
@@ -27,9 +21,6 @@ http_response_code(200);
 header('Content-Type: text/plain; charset=utf-8');
 echo 'OK';
 
-// Отдаём ответ клиенту и продолжаем работу в фоне.
-// Битрикс24 не ждёт окончания обработки — это защищает от повторных
-// доставок и от отключения обработчика порталом.
 if (function_exists('fastcgi_finish_request')) {
     fastcgi_finish_request();
 } else {
@@ -39,88 +30,191 @@ if (function_exists('fastcgi_finish_request')) {
     flush();
 }
 
-// Дальше время выполнения на ответ уже не влияет.
 ignore_user_abort(true);
 
-// ---------- СОБИРАЕМ ДАННЫЕ ----------
+// ---------- ДАЛЬШЕ ВРЕМЯ ВЫПОЛНЕНИЯ НА ОТВЕТ НЕ ВЛИЯЕТ ----------
+
+require_once dirname(__DIR__) . '/src/Env.php';
+require_once dirname(__DIR__) . '/src/Db.php';
+
+Env::load();
+
+$logDir = __DIR__ . '/logs';
+$maxLogSize = 5 * 1024 * 1024;
+$fileLogEnabled = Env::bool('WEBHOOK_FILE_LOG', true);
+
+/** Пишет строку в текстовый лог. Работает даже когда БД недоступна. */
+$writeLog = static function (string $line) use ($logDir, $maxLogSize): void {
+    if (!is_dir($logDir)) {
+        @mkdir($logDir, 0750, true);
+    }
+    $htaccess = $logDir . '/.htaccess';
+    if (is_dir($logDir) && !file_exists($htaccess)) {
+        @file_put_contents($htaccess, "Require all denied\n<IfModule !mod_authz_core.c>\n    Deny from all\n</IfModule>\n");
+    }
+
+    $logFile = $logDir . '/webhook.log';
+    if (file_exists($logFile) && filesize($logFile) > $maxLogSize) {
+        @rename($logFile, $logDir . '/webhook-' . date('Ymd-His') . '.log');
+    }
+    @file_put_contents($logFile, $line, FILE_APPEND | LOCK_EX);
+};
+
+// ---------- РАЗБИРАЕМ ЗАПРОС ----------
 
 $rawBody = file_get_contents('php://input');
 
-$headers = [];
-foreach ($_SERVER as $key => $value) {
-    if (strpos($key, 'HTTP_') === 0) {
-        $name = str_replace(' ', '-', ucwords(strtolower(str_replace('_', ' ', substr($key, 5)))));
-        $headers[$name] = $value;
-    }
-}
-if (isset($_SERVER['CONTENT_TYPE'])) {
-    $headers['Content-Type'] = $_SERVER['CONTENT_TYPE'];
-}
-
 // Битрикс24 присылает application/x-www-form-urlencoded, поэтому $_POST заполнен.
-// На всякий случай пробуем и JSON — если вдруг формат окажется другим.
+// На всякий случай пробуем и JSON.
 $parsed = $_POST;
 if (empty($parsed) && $rawBody !== '') {
-    $json = json_decode($rawBody, true);
-    if (json_last_error() === JSON_ERROR_NONE) {
+    $json = json_decode((string)$rawBody, true);
+    if (json_last_error() === JSON_ERROR_NONE && is_array($json)) {
         $parsed = $json;
     }
 }
 
-$receivedToken = $parsed['auth']['application_token'] ?? null;
+$event     = strtoupper((string)($parsed['event'] ?? ''));
+$entityId  = (string)($parsed['data']['FIELDS']['ID'] ?? '');
+$ts        = (string)($parsed['ts'] ?? '');
+$memberId  = (string)($parsed['auth']['member_id'] ?? '');
+$domain    = (string)($parsed['auth']['domain'] ?? '');
+$gotToken  = (string)($parsed['auth']['application_token'] ?? '');
+$remoteIp  = (string)($_SERVER['REMOTE_ADDR'] ?? '-');
+
+// ---------- ОПОЗНАЁМ КЛИЕНТА И ПРОВЕРЯЕМ ТОКЕН ----------
+//
+// application_token — это НЕ ключ доступа к API. Битрикс генерирует его для
+// каждого исходящего вебхука и присылает в каждом запросе, чтобы получатель
+// мог убедиться: запрос действительно от этого портала, а не от постороннего,
+// узнавшего URL. Наш URL публичный, поэтому проверка обязательна.
+
+$client = null;
+$expectedToken = (string)Env::get('B24_APPLICATION_TOKEN', '');
+$dbError = null;
+
+try {
+    $db = Db::instance();
+
+    $client = $db->clientByMemberId($memberId);
+    if ($client === null) {
+        // Пока клиент один — работаем с ним, но помечаем это в логе.
+        $active = $db->activeClients();
+        if (count($active) === 1) {
+            $client = $active[0];
+        }
+    }
+    if ($client !== null && (string)$client['b24_app_token'] !== '') {
+        $expectedToken = (string)$client['b24_app_token'];
+    }
+} catch (Throwable $e) {
+    $dbError = $e->getMessage();
+}
 
 if ($expectedToken === '') {
-    $tokenStatus = 'NOT_CONFIGURED (проверка отключена)';
-} elseif ($receivedToken === null) {
-    $tokenStatus = 'MISSING (токена нет в запросе)';
-} elseif (hash_equals($expectedToken, (string)$receivedToken)) {
+    $tokenStatus = 'NOT_CONFIGURED';
+    $tokenOk = false;
+} elseif ($gotToken === '') {
+    $tokenStatus = 'MISSING';
+    $tokenOk = false;
+} elseif (hash_equals($expectedToken, $gotToken)) {
     $tokenStatus = 'OK';
+    $tokenOk = true;
 } else {
-    $tokenStatus = 'MISMATCH (токен не совпал)';
+    $tokenStatus = 'MISMATCH';
+    $tokenOk = false;
 }
 
-// ---------- ФОРМИРУЕМ ЗАПИСЬ ----------
+// ---------- КЛАДЁМ СОБЫТИЕ В ОЧЕРЕДЬ ----------
 
-$entry = [
-    'time'         => date('Y-m-d H:i:s'),
-    'ip'           => $_SERVER['REMOTE_ADDR'] ?? '-',
-    'method'       => $_SERVER['REQUEST_METHOD'] ?? '-',
-    'token_status' => $tokenStatus,
-    'event'        => $parsed['event'] ?? '-',
-    'entity_id'    => $parsed['data']['FIELDS']['ID'] ?? '-',
-    'domain'       => $parsed['auth']['domain'] ?? '-',
-    'headers'      => $headers,
-    'get'          => $_GET,
-    'parsed'       => $parsed,
-    'raw_body'     => $rawBody,
-];
+$supported = ['ONCRMDEALADD', 'ONCRMDEALUPDATE'];
+$queueResult = 'not_queued';
 
-$line = str_repeat('=', 70) . PHP_EOL
-      . '[' . $entry['time'] . '] ' . $entry['method']
-      . ' от ' . $entry['ip']
-      . ' | событие: ' . $entry['event']
-      . ' | ID: ' . $entry['entity_id']
-      . ' | токен: ' . $entry['token_status'] . PHP_EOL
-      . json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . PHP_EOL;
-
-// ---------- ПИШЕМ В ФАЙЛ ----------
-
-if (!is_dir($logDir)) {
-    @mkdir($logDir, 0750, true);
+if ($tokenStatus === 'MISMATCH') {
+    // Чужой запрос: 200 уже отдан, но в очередь не пишем.
+    $queueResult = 'rejected_token';
+} elseif ($event === '' || $entityId === '') {
+    $queueResult = 'rejected_empty';
+} elseif (!in_array($event, $supported, true)) {
+    $queueResult = 'ignored_event';
+} elseif ($dbError !== null) {
+    $queueResult = 'db_unavailable';
+} else {
+    try {
+        $now = Db::now();
+        // Уникальный индекс (member_id, event, entity_id, ts) гасит повторные
+        // доставки одного и того же события.
+        $db->insert('events_in', [
+            'client_id'  => $client['id'] ?? null,
+            'event'      => $event,
+            'entity_id'  => $entityId,
+            'ts'         => $ts,
+            'member_id'  => $memberId,
+            'domain'     => $domain,
+            'token_ok'   => $tokenOk ? 1 : 0,
+            'raw'        => json_encode($parsed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'remote_ip'  => $remoteIp,
+            'status'     => 'new',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $queueResult = 'queued';
+    } catch (PDOException $e) {
+        // 23000 = нарушение уникального индекса, то есть дубль доставки.
+        $queueResult = ($e->getCode() === '23000' || strpos($e->getMessage(), 'UNIQUE') !== false)
+            ? 'duplicate'
+            : 'db_error';
+        if ($queueResult === 'db_error') {
+            $dbError = $e->getMessage();
+        }
+    } catch (Throwable $e) {
+        $queueResult = 'db_error';
+        $dbError = $e->getMessage();
+    }
 }
 
-// Закрываем каталог логов от доступа через браузер (Apache).
-$htaccess = $logDir . '/.htaccess';
-if (is_dir($logDir) && !file_exists($htaccess)) {
-    @file_put_contents($htaccess, "Require all denied\n<IfModule !mod_authz_core.c>\n    Deny from all\n</IfModule>\n");
+// ---------- ЛОГ ----------
+
+$summary = sprintf(
+    '[%s] %s от %s | событие: %s | ID: %s | токен: %s | клиент: %s | очередь: %s%s',
+    date('Y-m-d H:i:s'),
+    $_SERVER['REQUEST_METHOD'] ?? '-',
+    $remoteIp,
+    $event ?: '-',
+    $entityId ?: '-',
+    $tokenStatus,
+    $client['code'] ?? '-',
+    $queueResult,
+    $dbError !== null ? ' | БД: ' . $dbError : ''
+);
+
+// Проблемы пишем в лог всегда, даже если файловый лог выключен:
+// без shell это единственный способ увидеть, что приёмник сломался.
+$isProblem = in_array($queueResult, ['db_error', 'db_unavailable', 'rejected_token'], true)
+    || $tokenStatus !== 'OK';
+
+if ($fileLogEnabled || $isProblem) {
+    $entry = [
+        'time'         => date('Y-m-d H:i:s'),
+        'ip'           => $remoteIp,
+        'method'       => $_SERVER['REQUEST_METHOD'] ?? '-',
+        'token_status' => $tokenStatus,
+        'queue'        => $queueResult,
+        'client'       => $client['code'] ?? null,
+        'event'        => $event,
+        'entity_id'    => $entityId,
+        'domain'       => $domain,
+        'db_error'     => $dbError,
+    ];
+    // Тело запроса целиком пишем только при включённом полном логе:
+    // в нём есть application_token.
+    if ($fileLogEnabled) {
+        $entry['parsed'] = $parsed;
+    }
+
+    $writeLog(
+        str_repeat('=', 70) . PHP_EOL
+        . $summary . PHP_EOL
+        . json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) . PHP_EOL
+    );
 }
-
-$logFile = $logDir . '/webhook.log';
-
-// Простейшая ротация по размеру.
-if (file_exists($logFile) && filesize($logFile) > $maxLogSize) {
-    @rename($logFile, $logDir . '/webhook-' . date('Ymd-His') . '.log');
-}
-
-// LOCK_EX защищает от смешивания записей при одновременных вызовах.
-@file_put_contents($logFile, $line, FILE_APPEND | LOCK_EX);

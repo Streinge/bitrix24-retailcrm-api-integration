@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/src/Env.php';
 require_once dirname(__DIR__) . '/src/Normalize.php';
+require_once dirname(__DIR__) . '/src/Db.php';
 
 if (PHP_SAPI !== 'cli') {
     Env::load();
@@ -148,6 +149,122 @@ if (is_readable($clientsPath)) {
     check('у всех есть имя или фамилия', $noName, 0);
 } else {
     echo "  skip clients.json не найден\n";
+}
+
+// ------------------------------------------------------- очереди и БД (SQLite)
+section('БД и очереди');
+if (!extension_loaded('pdo_sqlite')) {
+    echo "  skip pdo_sqlite не подключён в этой сборке PHP\n";
+    echo "       (для проверки: php -d extension=php_pdo_sqlite.dll tests/run.php)\n";
+} else {
+    $dbFile = sys_get_temp_dir() . '/rcrm_b24_test_' . getmypid() . '.sqlite';
+    @unlink($dbFile);
+
+    $db = Db::instance($dbFile);
+    $db->migrate();
+
+    $tables = $db->tables();
+    check('схема создаёт все таблицы',
+        array_values(array_intersect($tables, ['clients', 'entity_map', 'orders_in', 'events_in', 'deals_out', 'orders_out', 'kv', 'runs'])),
+        ['clients', 'deals_out', 'entity_map', 'events_in', 'kv', 'orders_in', 'orders_out', 'runs']);
+
+    check('повторная миграция не ломает БД', (function () use ($db) {
+        $db->migrate();
+        return true;
+    })(), true);
+
+    // --- клиент
+    $now = Db::now();
+    $clientId = $db->insert('clients', [
+        'code' => 'testshop', 'title' => 'Тест', 'active' => 1,
+        'crm_url' => 'https://test.retailcrm.ru', 'crm_api_key' => 'key', 'crm_site' => 'testshop',
+        'b24_url' => 'https://portal/rest/1/', 'b24_token' => 'tok', 'b24_app_token' => 'apptok',
+        'b24_category_id' => null,
+        'settings' => json_encode(['b24_member_id' => 'member123']),
+        'created_at' => $now, 'updated_at' => $now,
+    ]);
+    check('клиент ищется по коду', (int)($db->clientByCode('testshop')['id'] ?? 0), $clientId);
+    check('клиент ищется по member_id портала', (int)($db->clientByMemberId('member123')['id'] ?? 0), $clientId);
+    check('несуществующий клиент -> null', $db->clientByCode('нет-такого'), null);
+
+    // --- дедупликация вебхуков
+    $makeEvent = static function (string $ts) use ($db, $clientId, $now) {
+        return $db->insert('events_in', [
+            'client_id' => $clientId, 'event' => 'ONCRMDEALUPDATE', 'entity_id' => '1611',
+            'ts' => $ts, 'member_id' => 'member123', 'domain' => 'portal', 'token_ok' => 1,
+            'raw' => '{}', 'remote_ip' => '1.2.3.4', 'status' => 'new',
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+    };
+    $makeEvent('1787226848');
+    $duplicateRejected = false;
+    try {
+        $makeEvent('1787226848');       // тот же портал, событие, сделка и ts
+    } catch (PDOException $e) {
+        $duplicateRejected = strpos($e->getMessage(), 'UNIQUE') !== false;
+    }
+    check('повторная доставка того же вебхука отбивается индексом', $duplicateRejected, true);
+
+    $makeEvent('1787226999');           // то же событие, но другой ts — это новое изменение
+    check('другое изменение той же сделки принимается',
+        (int)$db->one('SELECT COUNT(*) c FROM events_in')['c'], 2);
+
+    // --- очередь: захват пачки
+    $claimed = $db->claim('events_in', $clientId, 10, 300, 5);
+    check('claim забирает обе записи', count($claimed), 2);
+    check('claim ставит статус processing',
+        (int)$db->one("SELECT COUNT(*) c FROM events_in WHERE status = 'processing'")['c'], 2);
+    check('claim инкрементит попытки',
+        (int)$db->one('SELECT MIN(attempts) a FROM events_in')['a'], 1);
+    check('повторный claim ничего не отдаёт (записи заблокированы)',
+        count($db->claim('events_in', $clientId, 10, 300, 5)), 0);
+
+    // --- завершение обработки
+    $first = $claimed[0]['id'];
+    $second = $claimed[1]['id'];
+    $db->markDone('events_in', (int)$first);
+    check('markDone переводит в done',
+        $db->one('SELECT status FROM events_in WHERE id = ?', [$first])['status'], 'done');
+
+    $db->markFailed('events_in', (int)$second, 'тестовая ошибка', 5);
+    check('ошибка до лимита попыток возвращает в очередь',
+        $db->one('SELECT status FROM events_in WHERE id = ?', [$second])['status'], 'new');
+
+    $db->exec('UPDATE events_in SET attempts = 5 WHERE id = ?', [$second]);
+    $db->markFailed('events_in', (int)$second, 'тестовая ошибка', 5);
+    check('исчерпание попыток переводит в error',
+        $db->one('SELECT status FROM events_in WHERE id = ?', [$second])['status'], 'error');
+    check('запись в error больше не попадает в claim',
+        count($db->claim('events_in', $clientId, 10, 300, 5)), 0);
+
+    // --- зависшая запись возвращается в работу по TTL
+    $db->exec("UPDATE events_in SET status = 'processing', attempts = 0, locked_at = ? WHERE id = ?",
+        [date('Y-m-d H:i:s', time() - 3600), $first]);
+    check('зависшая processing-запись подхватывается после TTL',
+        count($db->claim('events_in', $clientId, 10, 300, 5)), 1);
+
+    // --- соответствия сущностей
+    $db->mapSave($clientId, 'customer', ['b24_id' => 501, 'match_key' => '+375296568968']);
+    check('соответствие ищется по телефону',
+        (int)$db->mapFind($clientId, 'customer', ['match_key' => '+375296568968'])['b24_id'], 501);
+
+    $db->mapSave($clientId, 'customer', ['b24_id' => 501, 'crm_id' => 9001]);
+    check('повторное сохранение обновляет, а не дублирует',
+        (int)$db->one("SELECT COUNT(*) c FROM entity_map WHERE kind = 'customer'")['c'], 1);
+    check('внутренний ID RetailCRM дописался',
+        (int)$db->mapFind($clientId, 'customer', ['b24_id' => 501])['crm_id'], 9001);
+
+    // --- kv
+    $db->kvSet($clientId, 'orders_since_id', '12345');
+    check('kv сохраняет значение', $db->kvGet($clientId, 'orders_since_id'), '12345');
+    $db->kvSet($clientId, 'orders_since_id', '12400');
+    check('kv перезаписывает значение', $db->kvGet($clientId, 'orders_since_id'), '12400');
+    check('kv отдаёт значение по умолчанию', $db->kvGet($clientId, 'нет-ключа', 'default'), 'default');
+
+    unset($db);
+    @unlink($dbFile);
+    @unlink($dbFile . '-wal');
+    @unlink($dbFile . '-shm');
 }
 
 // ------------------------------------------------------------------- итог
