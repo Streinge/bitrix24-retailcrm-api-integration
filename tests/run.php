@@ -100,22 +100,40 @@ if (is_readable($goodsPath)) {
     $goods = json_decode((string)file_get_contents($goodsPath), true);
     $items = $goods['items'] ?? [];
 
-    $extIds = array_map(static function ($i) { return (string)($i['Внешний ID'] ?? ''); }, $items);
-    check('«Внешний ID» уникален',   count(array_unique($extIds)), count($extIds));
-    check('«Внешний ID» везде есть', count(array_filter($extIds, static function ($v) { return $v === ''; })), 0);
+    // goods.json — уровень торговых предложений (см. CLAUDE.md §5.1).
+    check('уровень выгрузки — предложения', (string)($goods['level'] ?? ''), 'offer');
+
+    $keys = array_map(static function ($i) { return (string)($i['Ключ'] ?? ''); }, $items);
+    check('«Ключ» уникален',   count(array_unique($keys)), count($keys));
+    check('«Ключ» везде есть', count(array_filter($keys, static function ($v) { return $v === ''; })), 0);
 
     $noName = array_filter($items, static function ($i) { return trim((string)($i['Название'] ?? '')) === ''; });
     check('«Название» везде есть', count($noName), 0);
 
+    // Внешний ID товара RetailCRM — единственная ниточка к каталогу клиента.
+    $noExt = array_filter($items, static function ($i) { return (string)($i['Внешний ID товара'] ?? '') === ''; });
+    check('«Внешний ID товара» везде есть', count($noExt), 0);
+
     // Цену обязаны разобрать для каждой позиции — иначе импорт молча потеряет товар.
     $unparsed = 0;
+    $ranges   = 0;
     foreach ($items as $i) {
         $p = Normalize::price($i['Цена продажи'] ?? null, 'min', 'zero');
         if ($p['price'] === null) {
             $unparsed++;
         }
+        if ($p['kind'] === 'range') {
+            $ranges++;
+        }
     }
     check('цена разбирается у всех позиций (стратегия min/zero)', $unparsed, 0);
+    // Выгрузка с предложениями обязана содержать конкретные цены, а не диапазоны.
+    check('диапазонов цен не осталось', $ranges, 0);
+
+    // Позиция уходит в заказ RetailCRM с offer[externalId] только если у товара
+    // ровно одно предложение — иначе привязка неоднозначна (CLAUDE.md §6.2).
+    $unique = array_filter($items, static function ($i) { return !empty($i['Однозначный externalId']); });
+    check('позиций с однозначным externalId', count($unique) > 0, true);
 } else {
     echo "  skip goods.json не найден\n";
 }

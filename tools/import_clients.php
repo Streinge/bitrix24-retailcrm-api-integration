@@ -32,6 +32,12 @@ $sourceId     = Env::get('B24_CONTACT_SOURCE_ID');
 $withNotes    = Env::bool('IMPORT_CLIENT_NOTES', false);
 $withStats    = Env::bool('IMPORT_CLIENT_STATS', true);
 $country      = (string)Env::get('DEFAULT_COUNTRY', 'Беларусь');
+// Чья это база покупателей. Выгрузка сделана с фильтром «ООО Белый гриб» —
+// в общей базе колцентра контакт обязан нести этот признак.
+$clientName   = (string)Env::get('CLIENT_LEGAL_NAME', '');
+$clientMode   = (string)Env::get('B24_CONTACT_CLIENT_FIELD', 'comment'); // uf | company | comment | none
+$ufClient     = (string)Env::get('B24_CONTACT_UF_CLIENT', '');
+$clientCompany = Env::get('B24_CLIENT_COMPANY_ID');
 
 Runner::header('ИМПОРТ ПОКУПАТЕЛЕЙ RetailCRM -> Битрикс24' . ($apply ? '  [РЕЖИМ ЗАПИСИ]' : '  [DRY-RUN, ничего не пишем]'));
 Runner::out('поиск существующих:       ' . $matchMode);
@@ -40,6 +46,19 @@ Runner::out('ответственный:            ' . ($assignedBy ?: 'вла�
 Runner::out('переносить заметки:       ' . ($withNotes ? 'ДА' : 'нет (данные о здоровье)'));
 Runner::out('переносить статистику:    ' . ($withStats ? 'да' : 'нет'));
 Runner::out('дозаполнять найденных:    ' . ($fillExisting ? 'да' : 'нет'));
+Runner::out('клиент (владелец базы):   ' . ($clientName !== '' ? $clientName : 'не указан'));
+Runner::out('признак клиента пишем в:  ' . $clientMode
+    . ($clientMode === 'uf' ? ' (' . ($ufClient !== '' ? $ufClient : 'ПОЛЕ НЕ ЗАДАНО') . ')' : '')
+    . ($clientMode === 'company' ? ' (COMPANY_ID=' . ($clientCompany ?: 'НЕ ЗАДАН') . ')' : ''));
+
+if ($clientName !== '') {
+    if ($clientMode === 'uf' && $ufClient === '') {
+        Runner::out('  ! B24_CONTACT_CLIENT_FIELD=uf, но B24_CONTACT_UF_CLIENT пуст — признак клиента НЕ будет записан.');
+    }
+    if ($clientMode === 'company' && !$clientCompany) {
+        Runner::out('  ! B24_CONTACT_CLIENT_FIELD=company, но B24_CLIENT_COMPANY_ID пуст — признак клиента НЕ будет записан.');
+    }
+}
 
 $source = Runner::readJson('clients.json');
 $customers = $source['customers'] ?? [];
@@ -114,6 +133,9 @@ foreach ($customers as $customer) {
 
     // Комментарий: краткая история покупок и, опционально, заметки менеджера.
     $comments = [];
+    if ($clientName !== '' && $clientMode === 'comment') {
+        $comments[] = 'Клиент: ' . $clientName;
+    }
     if ($withStats) {
         $comments[] = 'Данные из RetailCRM (выгрузка ' . ($source['date'] ?? '-') . ')';
         $comments[] = 'Заказов: ' . ($customer['orders_count'] ?? '-')
@@ -163,6 +185,14 @@ foreach ($customers as $customer) {
     // позже, когда клиент даст доступ к API покупателей, заменим на реальный id.
     if ($ufExternal !== '') {
         $fields[$ufExternal] = $phone;
+    }
+    // Признак «чей покупатель»: база выгружена по фильтру «ООО Белый гриб».
+    if ($clientName !== '') {
+        if ($clientMode === 'uf' && $ufClient !== '') {
+            $fields[$ufClient] = $clientName;
+        } elseif ($clientMode === 'company' && $clientCompany) {
+            $fields['COMPANY_ID'] = (int)$clientCompany;
+        }
     }
 
     $entry = [

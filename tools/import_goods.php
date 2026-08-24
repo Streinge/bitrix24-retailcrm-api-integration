@@ -10,8 +10,12 @@
  *   php tools/import_goods.php --apply         — запись в Битрикс24
  *   php tools/import_goods.php --apply --limit=3
  *
- * Идемпотентность: ключ — XML_ID = <префикс><Внешний ID RetailCRM>.
- * Повторный запуск не плодит дубли: найденный товар обновляется, новый создаётся.
+ * ВАЖНО: goods.json — уровень ТОРГОВЫХ ПРЕДЛОЖЕНИЙ (112 строк, 86 товаров).
+ * В Битрикс24 вариантов товара нет, поэтому каждое предложение = отдельный товар.
+ *
+ * Идемпотентность: ключ — XML_ID = <префикс><Ключ>, где «Ключ» = SKU-<Артикул>
+ * (артикулы уникальны), а для двух строк без артикула — EXT-<Внешний ID товара>.
+ * Внешнего ID самих предложений выгрузка не содержит — см. CLAUDE.md §5.1.
  * Сопоставление по названию НЕ используется — в выгрузке есть товар-тёзка.
  */
 
@@ -38,7 +42,9 @@ Runner::out('цена отсутствует:         ' . $emptyMode);
 
 $source = Runner::readJson('goods.json');
 $items = $source['items'] ?? [];
-Runner::out('позиций в goods.json:     ' . count($items));
+Runner::out('уровень выгрузки:         ' . (string)($source['level'] ?? 'product'));
+Runner::out('предложений в goods.json: ' . count($items));
+Runner::out('товаров (карточек):       ' . (string)($source['products_total'] ?? '?'));
 
 if ($limit > 0) {
     $items = array_slice($items, 0, $limit);
@@ -75,20 +81,22 @@ $plan = ['create' => [], 'update' => [], 'skip' => [], 'warn' => []];
 $seenXml = [];
 
 foreach ($items as $item) {
-    $externalId = (string)($item['Внешний ID'] ?? '');
+    $key        = trim((string)($item['Ключ'] ?? ''));
     $name       = trim((string)($item['Название'] ?? ''));
     $article    = $item['Артикул'] ?? null;
+    $variant    = (string)($item['Вариант'] ?? '');
+    $externalId = (string)($item['Внешний ID товара'] ?? '');
     $groups     = Normalize::groups($item['Группа'] ?? '');
     $active     = ((string)($item['Активность'] ?? '1')) === '1' ? 'Y' : 'N';
 
-    if ($externalId === '' || $name === '') {
-        $plan['skip'][] = ['reason' => 'нет «Внешний ID» или «Название»', 'item' => $item];
+    if ($key === '' || $name === '') {
+        $plan['skip'][] = ['reason' => 'нет «Ключ» или «Название»', 'item' => $item];
         continue;
     }
 
-    $xmlId = $xmlPrefix . $externalId;
+    $xmlId = $xmlPrefix . $key;
     if (isset($seenXml[$xmlId])) {
-        $plan['skip'][] = ['reason' => 'дубль «Внешний ID» внутри файла', 'xml_id' => $xmlId, 'name' => $name];
+        $plan['skip'][] = ['reason' => 'дубль ключа внутри файла', 'xml_id' => $xmlId, 'name' => $name];
         continue;
     }
     $seenXml[$xmlId] = true;
@@ -102,7 +110,7 @@ foreach ($items as $item) {
             $priceInfo['price'] === null ? 'ПРОПУСК' : (string)$priceInfo['price'],
             $rangeMode,
             $name,
-            $externalId
+            $key
         );
     }
     if ($priceInfo['kind'] === 'empty') {
@@ -110,7 +118,7 @@ foreach ($items as $item) {
             'нет цены -> %s: %s [ext %s]',
             $priceInfo['price'] === null ? 'ПРОПУСК' : '0',
             $name,
-            $externalId
+            $key
         );
     }
 
@@ -120,8 +128,10 @@ foreach ($items as $item) {
     }
 
     $description = 'Импортировано из RetailCRM' . "\n"
-        . 'Внешний ID: ' . $externalId . "\n"
+        . 'Ключ: ' . $key . "\n"
         . ($article !== null && $article !== '' ? 'Артикул: ' . $article . "\n" : '')
+        . ($variant !== '' ? 'Вариант: ' . $variant . "\n" : '')
+        . ($externalId !== '' ? 'Внешний ID товара RetailCRM: ' . $externalId . "\n" : '')
         . ($groups ? 'Группы: ' . implode(', ', $groups) . "\n" : '');
 
     $fields = [
