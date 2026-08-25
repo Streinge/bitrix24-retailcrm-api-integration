@@ -1,11 +1,13 @@
 # Секреты
 .env
+config.php
 
 # Персональные данные и выгрузки заказчика
 clients*.json
 goods.xlsx
 goods_with_prices.xlsx
 goods.json
+ids.json
 goods.legacy.json
 clientsWithIdPretty.json
 # временные файлы Excel

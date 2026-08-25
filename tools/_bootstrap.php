@@ -149,13 +149,17 @@ final class Runner
         return $txt;
     }
 
-    /** Клиент Битрикс24 с логированием повторов в общий вывод. */
-    public static function bitrix(): Bitrix24
+    /**
+     * Клиент Битрикс24 с логированием повторов в общий вывод.
+     *
+     * $throttleMs позволяет скрипту задать паузу между вызовами жёстче,
+     * чем стоит в .env (импорт товаров держит 500 мс = 2 запроса/сек).
+     */
+    public static function bitrix(?int $throttleMs = null): Bitrix24
     {
         return new Bitrix24(
             (string)Env::require('URL_INCOMING_BITRIX'),
-            (string)Env::get('TOKEN_BITRIX', ''),
-            Env::int('B24_THROTTLE_MS', 500),
+            $throttleMs ?? Env::int('B24_THROTTLE_MS', 500),
             Env::int('B24_TIMEOUT', 30),
             static function (string $line): void {
                 Runner::out('  ! ' . $line);

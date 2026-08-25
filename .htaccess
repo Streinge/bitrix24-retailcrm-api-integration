@@ -1,0 +1,22 @@
+# Корень проекта лежит внутри веб-каталога, поэтому закрываем всё,
+# что не должно отдаваться браузером. Работает только на Apache;
+# если хостинг на nginx — правила игнорируются, см. CLAUDE.md §8.1.
+
+# Конфиг, база, логи, выгрузки, документация.
+<FilesMatch "(^\.env.*|^config\.php$|\.sqlite.*$|\.log$|\.json$|\.md$|\.sql$|\.py$|\.db$)">
+    Require all denied
+    <IfModule !mod_authz_core.c>
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Служебные файлы системы контроля версий и редакторов.
+<FilesMatch "^(\.git.*|\.DS_Store|~\$.*)$">
+    Require all denied
+    <IfModule !mod_authz_core.c>
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Листинг каталогов не показываем.
+Options -Indexes

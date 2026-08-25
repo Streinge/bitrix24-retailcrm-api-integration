@@ -1,6 +1,15 @@
 <?php
 /**
- * Загрузчик .env без сторонних зависимостей (Composer на хостинге нет).
+ * Загрузчик конфигурации без сторонних зависимостей (Composer на хостинге нет).
+ *
+ * Конфиг — PHP-массив «ключ => значение», а не .env. Сервер на nginx:
+ * .htaccess не работает, и .env браузер отдал бы текстом вместе с токенами.
+ * PHP-файл в тех же условиях выполняется и отдаёт пустое тело.
+ *
+ * Порядок поиска:
+ *   1. <родительская папка проекта>/config.php  — предпочтительно: вне веб-корня;
+ *   2. <корень проекта>/config.php              — если положить выше некуда;
+ *   3. <корень проекта>/.env                    — старый формат, запасной.
  */
 
 class Env
@@ -15,9 +24,31 @@ class Env
         if (self::$loaded) {
             return;
         }
-        $path = $path ?: dirname(__DIR__) . '/.env';
         self::$loaded = true;
 
+        $root = dirname(__DIR__);
+
+        // 1. config.php: сначала над корнем проекта (вне веб-каталога), потом в нём.
+        $candidates = $path !== null
+            ? [$path]
+            : [dirname($root) . '/config.php', $root . '/config.php'];
+
+        foreach ($candidates as $configPath) {
+            if (substr($configPath, -4) !== '.php' || !is_readable($configPath)) {
+                continue;
+            }
+            $config = require $configPath;
+            if (is_array($config)) {
+                foreach ($config as $key => $value) {
+                    self::$vars[(string)$key] = is_scalar($value) ? (string)$value : '';
+                }
+            }
+            self::$vars['CONFIG_FILE'] = $configPath;
+            return;
+        }
+
+        // 2. .env — старый формат, оставлен как запасной.
+        $path = $path ?: $root . '/.env';
         if (!is_readable($path)) {
             return;
         }
@@ -54,7 +85,7 @@ class Env
     {
         $value = self::get($key);
         if ($value === null) {
-            throw new RuntimeException("В .env не задан обязательный параметр {$key}");
+            throw new RuntimeException("В config.php не задан обязательный параметр {$key}");
         }
         return $value;
     }

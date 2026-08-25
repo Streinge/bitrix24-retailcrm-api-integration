@@ -34,24 +34,28 @@ class Bitrix24
     /** @var callable|null Логгер: function(string $line): void */
     private $logger;
 
-    public function __construct(string $baseUrl, string $token = '', int $throttleMs = 500, int $timeout = 30, ?callable $logger = null)
+    /**
+     * $baseUrl — ПОЛНЫЙ адрес вебхука: https://portal/rest/1/<код вебхука>/
+     * Ничего к нему не приклеивается: раньше сюда домешивался TOKEN_BITRIX
+     * и при уже полном URL получался несуществующий метод (ERROR_METHOD_NOT_FOUND).
+     */
+    public function __construct(string $baseUrl, int $throttleMs = 500, int $timeout = 30, ?callable $logger = null)
     {
         $baseUrl = trim($baseUrl);
         if ($baseUrl === '') {
             throw new RuntimeException('Не задан URL_INCOMING_BITRIX');
         }
 
-        $url = rtrim($baseUrl, '/');
-        $token = trim($token);
-        // Токен может быть уже вшит в URL — тогда второй раз не приклеиваем.
-        if ($token !== '' && substr($url, -strlen($token)) !== $token) {
-            $url .= '/' . $token;
-        }
-
-        $this->endpoint = $url . '/';
+        $this->endpoint = rtrim($baseUrl, '/') . '/';
         $this->throttleMs = $throttleMs;
         $this->timeout = $timeout;
         $this->logger = $logger;
+    }
+
+    /** Полный URL, на который уйдёт вызов метода — для отладочного вывода. */
+    public function urlFor(string $method): string
+    {
+        return $this->endpoint . $method . '.json';
     }
 
     /**
