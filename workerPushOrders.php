@@ -1,232 +1,113 @@
 <?php
 /**
- * Воркер узла 4: сделка колцентра (Битрикс24) -> заказ клиента (RetailCRM).
+ * Сделка колцентра (Битрикс24) -> заказ клиента (RetailCRM).
+ * Крон раз в минуту: php /path/workerPushOrders.php
  *
- * Крон раз в минуту:  php /path/workerPushOrders.php
+ * Берём из events_in всё подряд, по каждому событию:
+ *   чужая воронка          -> удаляем событие;
+ *   сделку ещё не отправляли -> создаём заказ, запоминаем в deal_orders;
+ *   уже отправляли          -> правим заказ;
+ *   ошибка                  -> оставляем событие, но не дольше MAX_ATTEMPTS попыток.
  *
- * Что делает за один запуск:
- *   1. берёт блокировку (второй запуск, пока жив первый, сразу выходит);
- *   2. достаёт из events_in пачку событий ONCRMDEALADD / ONCRMDEALUPDATE;
- *   3. по каждому: crm.deal.get + crm.deal.productrows.get + crm.contact.get;
- *   4. собирает заказ и шлёт в RetailCRM (create или edit по externalId);
- *   5. помечает событие done / error и пишет лог;
- *   6. по истечении MAX_SECONDS дорабатывает текущее событие и выходит —
- *      остаток заберёт следующий запуск через минуту.
- *
- * Статус заказа зафиксирован: ORDER_STATUS ниже. Коды статусов RetailCRM
- * от клиента ещё не получены, соответствие стадий подставим позже.
- *
- * Внешний ID заказа = B24-<id сделки>: повтор вебхука не создаст второй заказ.
+ * Соответствие «сделка -> заказ» лежит в таблице deal_orders: по ней и решаем,
+ * создавать заказ или править. Внешний ID заказа — B24-<id сделки>.
  */
 
-const MAX_SECONDS  = 50;      // крон раз в минуту — уходим раньше следующего запуска
-const BATCH        = 10;      // событий за один проход
-const MAX_ATTEMPTS = 5;       // после стольких неудач событие переводится в error
-const LOCK_TTL     = 300;     // сек: через сколько зависшая processing-запись снова в работе
+const MAX_SECONDS  = 50;      // крон раз в минуту, уходим раньше следующего запуска
+const BATCH        = 10;      // событий за проход
+const MAX_ATTEMPTS = 3;       // после стольких неудач событие выбрасывается, причина в логе
 const THROTTLE_US  = 500000;  // 0.5 сек между вызовами Битрикс24 = 2 запроса/сек
-const ORDER_STATUS = 'new';   // ФИКСИРОВАННЫЙ статус заказа в RetailCRM
+const ORDER_STATUS = 'new';   // статус нового заказа в RetailCRM
 
 $startedAt = microtime(true);
-$logFile   = __DIR__ . '/public/logs/worker.log';
+$config    = require __DIR__ . '/config.php';
 
-// ---------------------------------------------------------------- конфиг
-// Настройки лежат в config.php: массив «ключ => значение». Это не .env:
-// сервер на nginx, .htaccess не работает, и .env отдался бы браузеру текстом
-// вместе с токенами. PHP-файл в тех же условиях выполняется и отдаёт пустоту.
-// Ищем сначала НАД корнем проекта — там он вообще вне веб-каталога.
-$configPath = '';
-foreach ([dirname(__DIR__) . '/config.php', __DIR__ . '/config.php'] as $candidate) {
-    if (is_readable($candidate)) {
-        $configPath = $candidate;
-        break;
-    }
-}
-if ($configPath === '') {
-    exit("Нет config.php — скопируйте config.example.php и заполните.\n");
-}
-$config = require $configPath;
+define('LOG_FILE',   __DIR__ . '/public/logs/worker.log');
+define('B24_URL',    rtrim($config['URL_INCOMING_BITRIX'], '/') . '/');
+define('CRM_URL',    rtrim($config['URL_RETAILCRM'], '/'));
+define('CRM_KEY',    $config['API_KEY_RETAILCRM']);
+define('CRM_SITE',   $config['RETAILCRM_SITE']);
+define('OUR_FUNNEL', (string)$config['B24_DEAL_CATEGORY_ID']);
 
-function cfg(string $key, string $default = ''): string
-{
-    global $config;
-    $value = $config[$key] ?? '';
-    return trim((string)$value) !== '' ? (string)$value : $default;
-}
-
-$urlBitrixApi = rtrim(cfg('URL_INCOMING_BITRIX'), '/') . '/';
-$urlRetailCrm = rtrim(cfg('URL_RETAILCRM'), '/');
-$keyRetailCrm = cfg('API_KEY_RETAILCRM');
-$siteRetail   = cfg('RETAILCRM_SITE');
-$categoryId   = cfg('B24_DEAL_CATEGORY_ID');        // пусто = берём сделки любой воронки
-$dbPath       = cfg('DB_PATH', 'var/integration.sqlite');
+$dbPath = $config['DB_PATH'] ?? 'var/integration.sqlite';
 if ($dbPath[0] !== '/' && strpos($dbPath, ':') === false) {
     $dbPath = __DIR__ . '/' . $dbPath;
 }
 
-foreach (['URL_INCOMING_BITRIX', 'URL_RETAILCRM', 'API_KEY_RETAILCRM', 'RETAILCRM_SITE'] as $name) {
-    if (cfg($name) === '') {
-        exit("В config.php не задан $name\n");
-    }
-}
-
-// ---------------------------------------------------------------- блокировка
+// Два крона одновременно не работают.
 $lockDir = __DIR__ . '/var/locks';
 if (!is_dir($lockDir)) {
     mkdir($lockDir, 0750, true);
 }
 $lock = fopen($lockDir . '/worker_push_orders.lock', 'c');
 if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
-    exit("Предыдущий запуск ещё работает — выходим.\n");
+    exit("Predydushchiy zapusk eshche rabotaet - vyhodim.\n");
 }
-ftruncate($lock, 0);
-fwrite($lock, getmypid() . ' ' . date('Y-m-d H:i:s') . "\n");
 
-// ---------------------------------------------------------------- база
 $pdo = new PDO('sqlite:' . $dbPath, null, null, [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
 ]);
 $pdo->exec('PRAGMA busy_timeout = 10000');
-
-$now = date('Y-m-d H:i:s');
-
-// Забираем новые события и те, что зависли в processing дольше LOCK_TTL.
-$stuck = date('Y-m-d H:i:s', time() - LOCK_TTL);
-$events = $pdo->prepare(
-    "SELECT * FROM events_in
-      WHERE event IN ('ONCRMDEALADD', 'ONCRMDEALUPDATE')
-        AND token_ok = 1
-        AND attempts < :max
-        AND (status = 'new' OR (status = 'processing' AND locked_at < :stuck))
-      ORDER BY id
-      LIMIT :n"
+$pdo->exec(
+    'CREATE TABLE IF NOT EXISTS deal_orders (
+        deal_id     TEXT PRIMARY KEY,
+        external_id TEXT NOT NULL,
+        order_id    INTEGER,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+    )'
 );
-$events->bindValue(':max', MAX_ATTEMPTS, PDO::PARAM_INT);
-$events->bindValue(':stuck', $stuck);
-$events->bindValue(':n', BATCH, PDO::PARAM_INT);
-$events->execute();
-$rows = $events->fetchAll();
 
-$runId = 0;
-$pdo->prepare('INSERT INTO runs (worker, client_id, started_at) VALUES (?, NULL, ?)')
-    ->execute(['worker_push_orders', $now]);
-$runId = (int)$pdo->lastInsertId();
+$events = $pdo->query('SELECT * FROM events_in ORDER BY id LIMIT ' . BATCH)->fetchAll();
 
-writeLog($logFile, 'RUN', 'старт: событий в пачке ' . count($rows));
-echo 'Событий к обработке: ' . count($rows) . "\n";
+writeLog('RUN', 'start: sobytiy v pachke ' . count($events));
+echo 'Sobytiy k obrabotke: ' . count($events) . "\n";
 
-$processed = $failed = $skipped = 0;
+$sent = $failed = $dropped = 0;
 
-foreach ($rows as $row) {
-    $spent = microtime(true) - $startedAt;
-    if ($spent > MAX_SECONDS) {
-        writeLog($logFile, 'RUN', sprintf('дедлайн %d сек исчерпан, остаток берёт следующий запуск', MAX_SECONDS));
-        echo "Дедлайн, выходим.\n";
+foreach ($events as $event) {
+    if (microtime(true) - $startedAt > MAX_SECONDS) {
+        echo "Dedlayn, ostatok voz'met sleduyushchiy zapusk.\n";
+        writeLog('RUN', 'dedlayn ' . MAX_SECONDS . ' sek, vyhodim');
         break;
     }
 
-    $eventId = (int)$row['id'];
-    $dealId  = (string)$row['entity_id'];
+    $eventId  = (int)$event['id'];
+    $dealId   = (string)$event['entity_id'];
+    $attempts = (int)$event['attempts'] + 1;
 
-    // Помечаем «в работе», чтобы параллельный запуск это событие не взял.
-    $pdo->prepare("UPDATE events_in SET status='processing', locked_at=?, attempts=attempts+1, updated_at=? WHERE id=?")
-        ->execute([date('Y-m-d H:i:s'), date('Y-m-d H:i:s'), $eventId]);
-
-    echo "\n--- событие #$eventId, сделка $dealId ({$row['event']}) ---\n";
+    echo "\n--- sobytie #$eventId, sdelka $dealId ({$event['event']}) ---\n";
+    $pdo->prepare('UPDATE events_in SET attempts = ?, updated_at = ? WHERE id = ?')
+        ->execute([$attempts, date('Y-m-d H:i:s'), $eventId]);
 
     try {
-        // 1. Сделка
-        $deal = b24($urlBitrixApi, 'crm.deal.get', ['id' => $dealId], $logFile);
-        if (!$deal) {
-            throw new RuntimeException('сделка не найдена в портале');
-        }
+        $deal = getBitrixDeal($dealId);
 
-        // Воронка колцентра: чужие сделки не наши.
-        if ($categoryId !== '' && (string)$deal['CATEGORY_ID'] !== $categoryId) {
-            markSkipped($pdo, $eventId, 'другая воронка: CATEGORY_ID=' . $deal['CATEGORY_ID']);
-            echo "  пропуск: воронка {$deal['CATEGORY_ID']}, ждём {$categoryId}\n";
-            $skipped++;
+        // Чужая воронка — эта сделка не наша и не станет нашей.
+        $funnel = (string)($deal['CATEGORY_ID'] ?? '');
+        if ($funnel !== OUR_FUNNEL) {
+            deleteEvent($pdo, $eventId);
+            $dropped++;
+            writeLog('SKIP', "sdelka $dealId: voronka $funnel, nasha " . OUR_FUNNEL . ' - sobytie udaleno');
+            echo "  UDALENO: chuzhaya voronka $funnel\n";
             continue;
         }
 
-        // 2. Товарные строки
-        $productRows = b24($urlBitrixApi, 'crm.deal.productrows.get', ['id' => $dealId], $logFile);
-        $productRows = is_array($productRows) ? $productRows : [];
+        $products = getBitrixDealProducts($dealId);
+        $contact  = empty($deal['CONTACT_ID']) ? [] : getBitrixContact((string)$deal['CONTACT_ID']);
+        $order    = buildOrder($dealId, $deal, $products, $contact);
 
-        // 3. Контакт
-        $contact = [];
-        if (!empty($deal['CONTACT_ID'])) {
-            $contact = b24($urlBitrixApi, 'crm.contact.get', ['id' => $deal['CONTACT_ID']], $logFile);
-            $contact = is_array($contact) ? $contact : [];
-        }
+        // Отправляли эту сделку раньше — правим заказ, нет — создаём.
+        $known  = findSentOrder($pdo, $dealId);
+        $result = $known === null ? createRetailOrder($order) : updateRetailOrder($order);
 
-        // ------------------------------------------------------ сборка заказа
-        $items = [];
-        foreach ($productRows as $product) {
-            // offer не передаём: у товаров с вариантами внешний ID неоднозначен,
-            // а productName + initialPrice дают верную сумму в любом случае.
-            $items[] = [
-                'productName'  => $product['PRODUCT_NAME'],
-                'initialPrice' => (float)$product['PRICE'],
-                'quantity'     => (float)$product['QUANTITY'],
-            ];
-        }
-
-        $phone = '';
-        if (!empty($contact['PHONE'][0]['VALUE'])) {
-            $phone = $contact['PHONE'][0]['VALUE'];
-        }
-
-        $order = [
-            'externalId'      => 'B24-' . $dealId,
-            'createdAt'       => date('Y-m-d H:i:s'),
-            'firstName'       => (string)($contact['NAME'] ?? ''),
-            'lastName'        => (string)($contact['LAST_NAME'] ?? ''),
-            'patronymic'      => (string)($contact['SECOND_NAME'] ?? ''),
-            'phone'           => $phone,
-            'email'           => (string)($contact['EMAIL'][0]['VALUE'] ?? ''),
-            'customerComment' => (string)($deal['COMMENTS'] ?? ''),
-            'managerComment'  => 'Создано колцентром, сделка Битрикс24 #' . $dealId,
-            'items'           => $items,
-        ];
-
-        // Внутренний ID покупателя RetailCRM: на сделке — UF_CRM_1787644902140,
-        // на контакте — UF_CRM_1787593119819. Без него RetailCRM заведёт нового.
-        $customerId = $deal['UF_CRM_1787644902140'] ?? ($contact['UF_CRM_1787593119819'] ?? '');
-        if ((string)$customerId !== '') {
-            $order['customer'] = ['id' => (int)$customerId];
-        }
-
-        $address = [];
-        if (!empty($contact['ADDRESS_POSTAL_CODE'])) {
-            $address['index'] = $contact['ADDRESS_POSTAL_CODE'];
-        }
-        if (!empty($contact['ADDRESS_CITY'])) {
-            $address['city'] = $contact['ADDRESS_CITY'];
-        }
-        if (!empty($contact['ADDRESS'])) {
-            $address['text'] = $contact['ADDRESS'];
-        }
-        if ($address) {
-            $order['delivery'] = ['address' => $address];
-        }
-
-        // ------------------------------------------------------ отправка
-        // ONCRMDEALADD -> создаём со статусом; ONCRMDEALUPDATE -> правим, статус не трогаем.
-        $isUpdate = ($row['event'] === 'ONCRMDEALUPDATE');
-
-        if (!$isUpdate) {
-            $order['status'] = ORDER_STATUS;
-            $result = crmCreate($urlRetailCrm, $keyRetailCrm, $siteRetail, $order, $logFile);
-
-            // Заказ с таким externalId уже есть (повтор вебхука) — значит правим.
-            if (!$result['ok'] && stripos($result['body'], 'externalId') !== false) {
-                echo "  заказ уже существует, переключаемся на edit\n";
-                unset($order['status']);
-                $result = crmEdit($urlRetailCrm, $keyRetailCrm, $siteRetail, $order, $logFile);
-            }
-        } else {
-            $result = crmEdit($urlRetailCrm, $keyRetailCrm, $siteRetail, $order, $logFile);
+        // Заказ в RetailCRM есть, а у нас записи о нём нет (первый запуск после
+        // потери базы, ручное создание). Правим вместо повторного создания —
+        // иначе событие вечно висело бы с «Order already exists».
+        if (!$result['ok'] && $known === null && orderAlreadyExists($result)) {
+            echo "  zakaz uzhe est v RetailCRM, pravim\n";
+            $result = updateRetailOrder($order);
         }
 
         if (!$result['ok']) {
@@ -234,100 +115,267 @@ foreach ($rows as $row) {
         }
 
         $orderId = $result['data']['id'] ?? null;
-        $pdo->prepare("UPDATE events_in SET status='done', last_error=NULL, updated_at=? WHERE id=?")
-            ->execute([date('Y-m-d H:i:s'), $eventId]);
+        rememberSentOrder($pdo, $dealId, $order['externalId'], $orderId);
+        deleteEvent($pdo, $eventId);
 
-        $processed++;
-        $note = 'сделка ' . $dealId . ' -> заказ RetailCRM ' . ($orderId ?: '?')
-            . ' (externalId B24-' . $dealId . ', позиций ' . count($items) . ')';
-        writeLog($logFile, 'OK', $note);
-        echo '  OK: ' . $note . "\n";
+        $sent++;
+        $what = $known === null ? 'sozdan' : 'obnovlen';
+        writeLog('OK', "sdelka $dealId: zakaz $what, RetailCRM id " . ($orderId ?: '?')
+            . ", externalId {$order['externalId']}, pozitsiy " . count($order['items']));
+        echo "  OK: zakaz $what, RetailCRM id " . ($orderId ?: '?') . "\n";
 
     } catch (Throwable $e) {
         $failed++;
-        $message = $e->getMessage();
-        $attempts = (int)$row['attempts'] + 1;
-        $status = $attempts >= MAX_ATTEMPTS ? 'error' : 'new';
+        $error = $e->getMessage();
 
-        $pdo->prepare("UPDATE events_in SET status=?, last_error=?, updated_at=? WHERE id=?")
-            ->execute([$status, $message, date('Y-m-d H:i:s'), $eventId]);
-
-        writeLog($logFile, 'FAIL', "событие #$eventId, сделка $dealId: $message (попытка $attempts, статус $status)");
-        echo "  ОШИБКА: $message (попытка $attempts из " . MAX_ATTEMPTS . ", статус $status)\n";
+        // Событие ждёт следующего запуска, но не бесконечно: после MAX_ATTEMPTS
+        // выбрасываем, чтобы очередь не забивалась намертво. Причина — в логе.
+        if ($attempts >= MAX_ATTEMPTS) {
+            deleteEvent($pdo, $eventId);
+            writeLog('FAIL', "sdelka $dealId: $error (popytka $attempts - sobytie udaleno)");
+            echo "  OSHIBKA: $error (popytka $attempts, sobytie udaleno)\n";
+        } else {
+            $pdo->prepare('UPDATE events_in SET last_error = ?, updated_at = ? WHERE id = ?')
+                ->execute([$error, date('Y-m-d H:i:s'), $eventId]);
+            writeLog('FAIL', "sdelka $dealId: $error (popytka $attempts iz " . MAX_ATTEMPTS . ')');
+            echo "  OSHIBKA: $error (popytka $attempts iz " . MAX_ATTEMPTS . ")\n";
+        }
     }
 }
 
 $elapsed = round(microtime(true) - $startedAt, 1);
-$note = "обработано $processed, ошибок $failed, пропущено $skipped, {$elapsed} сек";
-
-$pdo->prepare('UPDATE runs SET finished_at=?, processed=?, failed=?, note=? WHERE id=?')
-    ->execute([date('Y-m-d H:i:s'), $processed, $failed, $note, $runId]);
-
-writeLog($logFile, 'RUN', 'конец: ' . $note);
-echo "\nИТОГО: $note\n";
+$total   = "otpravleno $sent, oshibok $failed, udaleno chuzhih $dropped, {$elapsed} sek";
+writeLog('RUN', 'konets: ' . $total);
+echo "\nITOGO: $total\n";
 
 flock($lock, LOCK_UN);
 fclose($lock);
 
+
 // =========================================================================
-//  Вызовы API
+//  Битрикс24
 // =========================================================================
 
-/** Вызов метода Битрикс24. Возвращает result или бросает исключение. */
-function b24(string $base, string $method, array $params, string $logFile)
+function getBitrixDeal(string $dealId): array
 {
-    $response = postJson($base . $method, $params, [], $logFile);
+    $deal = callBitrix('crm.deal.get', ['id' => $dealId]);
+    if (!is_array($deal) || $deal === []) {
+        throw new RuntimeException("sdelka $dealId ne naydena v portale");
+    }
+    return $deal;
+}
+
+function getBitrixDealProducts(string $dealId): array
+{
+    $rows = callBitrix('crm.deal.productrows.get', ['id' => $dealId]);
+    return is_array($rows) ? $rows : [];
+}
+
+function getBitrixContact(string $contactId): array
+{
+    $contact = callBitrix('crm.contact.get', ['id' => $contactId]);
+    return is_array($contact) ? $contact : [];
+}
+
+/** Вызов метода Битрикс24. Возвращает result, на ошибке бросает исключение. */
+function callBitrix(string $method, array $params)
+{
+    $response = postJson(B24_URL . $method, $params);
     usleep(THROTTLE_US);
 
     if ($response['error'] !== null) {
-        throw new RuntimeException("$method: сеть — " . $response['error']);
+        throw new RuntimeException("$method: set - " . $response['error']);
     }
     $data = $response['data'];
     if (isset($data['error'])) {
         throw new RuntimeException("$method: {$data['error']} " . ($data['error_description'] ?? ''));
     }
     if (!is_array($data) || !array_key_exists('result', $data)) {
-        throw new RuntimeException("$method: ответ без result — " . substr($response['body'], 0, 200));
+        throw new RuntimeException("$method: otvet bez result - " . substr($response['body'], 0, 200));
     }
     return $data['result'];
 }
 
-/** POST /api/v5/orders/create */
-function crmCreate(string $base, string $key, string $site, array $order, string $logFile): array
+
+// =========================================================================
+//  Заказ RetailCRM
+// =========================================================================
+
+/** Собирает тело заказа из сделки, её товаров и контакта. */
+function buildOrder(string $dealId, array $deal, array $products, array $contact): array
 {
-    return retailCrm($base . '/api/v5/orders/create', $key, [
-        'site'  => $site,
-        'order' => json_encode($order, JSON_UNESCAPED_UNICODE),
-    ], $logFile);
+    $items = [];
+    foreach ($products as $product) {
+        // offer не передаём: у товаров с вариантами внешний ID неоднозначен,
+        // а productName + initialPrice дают верную сумму в любом случае.
+        $items[] = [
+            'productName'  => $product['PRODUCT_NAME'],
+            'initialPrice' => (float)$product['PRICE'],
+            'quantity'     => (float)$product['QUANTITY'],
+        ];
+    }
+
+    $order = [
+        'externalId'      => 'B24-' . $dealId,
+        'createdAt'       => date('Y-m-d H:i:s'),
+        'firstName'       => (string)($contact['NAME'] ?? ''),
+        'lastName'        => (string)($contact['LAST_NAME'] ?? ''),
+        'patronymic'      => (string)($contact['SECOND_NAME'] ?? ''),
+        'phone'           => (string)($contact['PHONE'][0]['VALUE'] ?? ''),
+        'email'           => (string)($contact['EMAIL'][0]['VALUE'] ?? ''),
+        'customerComment' => (string)($deal['COMMENTS'] ?? ''),
+        'managerComment'  => 'Создано колцентром, сделка Битрикс24 #' . $dealId,
+        'items'           => $items,
+    ];
+
+    // Внутренний ID покупателя RetailCRM: на сделке — UF_CRM_1787644902140,
+    // на контакте — UF_CRM_1787593119819. Без него RetailCRM заведёт нового.
+    $customerId = $deal['UF_CRM_1787644902140'] ?? ($contact['UF_CRM_1787593119819'] ?? '');
+    if ((string)$customerId !== '') {
+        $order['customer'] = ['id' => (int)$customerId];
+    }
+
+    $address = array_filter([
+        'index' => $contact['ADDRESS_POSTAL_CODE'] ?? '',
+        'city'  => $contact['ADDRESS_CITY'] ?? '',
+        'text'  => $contact['ADDRESS'] ?? '',
+    ]);
+    if ($address) {
+        $order['delivery'] = ['address' => $address];
+    }
+
+    return $order;
 }
 
-/** POST /api/v5/orders/{externalId}/edit */
-function crmEdit(string $base, string $key, string $site, array $order, string $logFile): array
+/** POST /api/v5/orders/create */
+function createRetailOrder(array $order): array
 {
-    $url = $base . '/api/v5/orders/' . rawurlencode($order['externalId']) . '/edit';
-    return retailCrm($url, $key, [
-        'by'    => 'externalId',
-        'site'  => $site,
+    $order['status'] = ORDER_STATUS;
+
+    return callRetailCrm(CRM_URL . '/api/v5/orders/create', [
+        'site'  => CRM_SITE,
         'order' => json_encode($order, JSON_UNESCAPED_UNICODE),
-    ], $logFile);
+    ]);
+}
+
+/** POST /api/v5/orders/{externalId}/edit — статус не трогаем, его ведёт клиент. */
+function updateRetailOrder(array $order): array
+{
+    $url = CRM_URL . '/api/v5/orders/' . rawurlencode($order['externalId']) . '/edit';
+
+    return callRetailCrm($url, [
+        'by'    => 'externalId',
+        'site'  => CRM_SITE,
+        'order' => json_encode($order, JSON_UNESCAPED_UNICODE),
+    ]);
+}
+
+/** «Заказ уже существует» — не ошибка отправки, а повод перейти на edit. */
+function orderAlreadyExists(array $result): bool
+{
+    return stripos($result['body'], 'already exists') !== false;
+}
+
+
+// =========================================================================
+//  Очередь и соответствие «сделка -> заказ»
+// =========================================================================
+
+/** Заказ по этой сделке уже создавали? Вернёт строку deal_orders или null. */
+function findSentOrder(PDO $pdo, string $dealId): ?array
+{
+    $stmt = $pdo->prepare('SELECT * FROM deal_orders WHERE deal_id = ?');
+    $stmt->execute([$dealId]);
+    $row = $stmt->fetch();
+
+    return $row ?: null;
+}
+
+function rememberSentOrder(PDO $pdo, string $dealId, string $externalId, ?int $orderId): void
+{
+    $now = date('Y-m-d H:i:s');
+    $pdo->prepare(
+        'INSERT INTO deal_orders (deal_id, external_id, order_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(deal_id) DO UPDATE SET order_id = excluded.order_id, updated_at = excluded.updated_at'
+    )->execute([$dealId, $externalId, $orderId, $now, $now]);
+}
+
+function deleteEvent(PDO $pdo, int $eventId): void
+{
+    $pdo->prepare('DELETE FROM events_in WHERE id = ?')->execute([$eventId]);
+}
+
+
+// =========================================================================
+//  Транспорт и лог
+// =========================================================================
+
+/** POST JSON — так разговариваем с Битрикс24. */
+function postJson(string $url, array $payload): array
+{
+    $requestId = bin2hex(random_bytes(4));
+    $started   = microtime(true);
+    $json      = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+    writeLog('REQUEST', "POST $url\n$json", $requestId);
+
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => $json,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER     => [
+            'Content-Type: application/json; charset=utf-8',
+            'Accept: application/json',
+        ],
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT        => 30,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+    ]);
+
+    $body  = (string)curl_exec($ch);
+    $code  = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $errNo = curl_errno($ch);
+    $error = $errNo ? curl_error($ch) : null;
+    curl_close($ch);
+
+    $ms = round((microtime(true) - $started) * 1000);
+
+    if ($error !== null) {
+        writeLog('ERROR', "cURL #$errNo: $error ({$ms} ms)", $requestId);
+        return ['ok' => false, 'code' => 0, 'body' => '', 'data' => null, 'error' => $error];
+    }
+
+    writeLog('RESPONSE', "HTTP $code ({$ms} ms)\n$body", $requestId);
+    $data = json_decode($body, true);
+
+    return [
+        'ok'    => $code >= 200 && $code < 300,
+        'code'  => $code,
+        'body'  => $body,
+        'data'  => is_array($data) ? $data : null,
+        'error' => null,
+    ];
 }
 
 /**
  * RetailCRM v5: тело form-urlencoded, ключ в заголовке X-API-KEY.
  * Успех: {"success": true, "id": 123}.
  */
-function retailCrm(string $url, string $key, array $form, string $logFile): array
+function callRetailCrm(string $url, array $form): array
 {
     $requestId = bin2hex(random_bytes(4));
     $started   = microtime(true);
 
-    // В лог — все поля тела как есть (order остаётся читаемым JSON,
-    // в отличие от urlencoded-строки, которая реально уходит на провод).
+    // В лог — поля тела как есть: order остаётся читаемым JSON, в отличие
+    // от urlencoded-строки, которая реально уходит на провод.
     $dump = '';
     foreach ($form as $field => $value) {
         $dump .= $field . '=' . $value . "\n";
     }
-    writeLog($logFile, 'CRM REQUEST', "POST $url\n" . rtrim($dump), $requestId);
+    writeLog('CRM REQUEST', "POST $url\n" . rtrim($dump), $requestId);
 
     $ch = curl_init($url);
     curl_setopt_array($ch, [
@@ -335,7 +383,7 @@ function retailCrm(string $url, string $key, array $form, string $logFile): arra
         CURLOPT_POSTFIELDS     => http_build_query($form),
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HTTPHEADER     => [
-            'X-API-KEY: ' . $key,
+            'X-API-KEY: ' . CRM_KEY,
             'Content-Type: application/x-www-form-urlencoded',
         ],
         CURLOPT_CONNECTTIMEOUT => 5,
@@ -353,18 +401,18 @@ function retailCrm(string $url, string $key, array $form, string $logFile): arra
     $ms = round((microtime(true) - $started) * 1000);
 
     if ($error !== null) {
-        writeLog($logFile, 'CRM ERROR', "cURL #$errNo: $error ({$ms} ms)", $requestId);
+        writeLog('CRM ERROR', "cURL #$errNo: $error ({$ms} ms)", $requestId);
         return ['ok' => false, 'code' => 0, 'body' => '', 'data' => null, 'error' => $error];
     }
 
-    writeLog($logFile, 'CRM RESPONSE', "HTTP $code ({$ms} ms)\n$body", $requestId);
+    writeLog('CRM RESPONSE', "HTTP $code ({$ms} ms)\n$body", $requestId);
 
     $data = json_decode($body, true);
-    $ok = is_array($data) && !empty($data['success']);
+    $ok   = is_array($data) && !empty($data['success']);
 
-    $message = '';
+    $error = '';
     if (!$ok) {
-        $message = is_array($data)
+        $error = is_array($data)
             ? trim(($data['errorMsg'] ?? '') . ' ' . json_encode($data['errors'] ?? [], JSON_UNESCAPED_UNICODE))
             : "HTTP $code: " . substr($body, 0, 200);
     }
@@ -374,83 +422,17 @@ function retailCrm(string $url, string $key, array $form, string $logFile): arra
         'code'  => $code,
         'body'  => $body,
         'data'  => is_array($data) ? $data : null,
-        'error' => $message,
+        'error' => $error,
     ];
 }
 
-function markSkipped(PDO $pdo, int $eventId, string $reason): void
+function writeLog(string $type, string $message, string $id = '--------'): void
 {
-    $pdo->prepare("UPDATE events_in SET status='skipped', last_error=?, updated_at=? WHERE id=?")
-        ->execute([$reason, date('Y-m-d H:i:s'), $eventId]);
-}
-
-// =========================================================================
-//  Транспорт и лог (как в остальных скриптах проекта)
-// =========================================================================
-
-function postJson(
-    string $url,
-    array $payload,
-    array $headers = [],
-    string $logFile = __DIR__ . '/public/logs/worker.log'
-): array {
-    $requestId = bin2hex(random_bytes(4));
-    $started   = microtime(true);
-
-    $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
-    writeLog($logFile, 'REQUEST', "POST $url\n$json", $requestId);
-
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_POST           => true,
-        CURLOPT_POSTFIELDS     => $json,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HTTPHEADER     => array_merge([
-            'Content-Type: application/json; charset=utf-8',
-            'Accept: application/json',
-            'Content-Length: ' . strlen($json),
-        ], $headers),
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT        => 30,
-        CURLOPT_FOLLOWLOCATION => false,
-        CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_SSL_VERIFYHOST => 2,
-    ]);
-
-    $body  = (string)curl_exec($ch);
-    $code  = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $errNo = curl_errno($ch);
-    $error = $errNo ? curl_error($ch) : null;
-    curl_close($ch);
-
-    $ms = round((microtime(true) - $started) * 1000);
-
-    if ($error !== null) {
-        writeLog($logFile, 'ERROR', "cURL #$errNo: $error ({$ms} ms)", $requestId);
-        return ['ok' => false, 'code' => 0, 'body' => '', 'data' => null, 'error' => $error];
-    }
-
-    writeLog($logFile, 'RESPONSE', "HTTP $code ({$ms} ms)\n$body", $requestId);
-
-    $data = json_decode($body, true);
-
-    return [
-        'ok'    => $code >= 200 && $code < 300,
-        'code'  => $code,
-        'body'  => $body,
-        'data'  => is_array($data) ? $data : null,
-        'error' => null,
-    ];
-}
-
-function writeLog(string $file, string $type, string $message, string $id = '--------'): void
-{
-    $dir = dirname($file);
+    $dir = dirname(LOG_FILE);
     if (!is_dir($dir)) {
         mkdir($dir, 0775, true);
     }
 
     $line = sprintf("[%s] [%s] %s: %s\n", date('Y-m-d H:i:s'), $id, $type, $message);
-    file_put_contents($file, $line, FILE_APPEND | LOCK_EX);
+    file_put_contents(LOG_FILE, $line, FILE_APPEND | LOCK_EX);
 }

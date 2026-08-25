@@ -144,7 +144,7 @@ if ($tokenStatus === 'MISMATCH') {
         $now = Db::now();
         // Уникальный индекс (member_id, event, entity_id, ts) гасит повторные
         // доставки одного и того же события.
-        $db->insert('events_in', [
+        $rowId = $db->insert('events_in', [
             'client_id'  => $client['id'] ?? null,
             'event'      => $event,
             'entity_id'  => $entityId,
@@ -159,6 +159,25 @@ if ($tokenStatus === 'MISMATCH') {
             'updated_at' => $now,
         ]);
         $queueResult = 'queued';
+
+        // Отдельная строка об успешной записи в БД. Транслитом: лог смотрят
+        // из консоли сервера, а она в cp1251 — UTF-8 там читается абракадаброй.
+        // Пишем всегда, даже при выключенном WEBHOOK_FILE_LOG: токена тут нет,
+        // а без этой строки не отличить «событие принято» от «приёмник молчит».
+        // Путь к БД в строке — чтобы сразу видеть, в какой файл легло событие
+        // (воркер может смотреть в другой).
+        $writeLog(sprintf(
+            '[%s] DB OK: events_in id=%d | event: %s | deal: %s | token: %s | client: %s | token_ok: %d | db: %s%s',
+            date('Y-m-d H:i:s'),
+            $rowId,
+            $event,
+            $entityId,
+            $tokenStatus,
+            $client['code'] ?? '-',
+            $tokenOk ? 1 : 0,
+            $db->path(),
+            PHP_EOL
+        ));
     } catch (PDOException $e) {
         // 23000 = нарушение уникального индекса, то есть дубль доставки.
         $queueResult = ($e->getCode() === '23000' || strpos($e->getMessage(), 'UNIQUE') !== false)
