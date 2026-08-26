@@ -7,27 +7,59 @@
  *   чужая воронка          -> удаляем событие;
  *   сделку ещё не отправляли -> создаём заказ, запоминаем в deal_orders;
  *   уже отправляли          -> правим заказ;
- *   ошибка                  -> оставляем событие, но не дольше MAX_ATTEMPTS попыток.
+ *   ошибка                  -> оставляем событие до следующей попытки,
+ *                              всего попыток MAX_ATTEMPTS, паузы RETRY_DELAYS.
  *
  * Соответствие «сделка -> заказ» лежит в таблице deal_orders: по ней и решаем,
  * создавать заказ или править. Внешний ID заказа — B24-<id сделки>.
+ *
+ * Колцентр — источник правды: в заказ уходит и состав товаров сделки целиком,
+ * и статус, полученный из её стадии (таблица B24_STAGE_TO_CRM_STATUS в конфиге).
  */
 
 const MAX_SECONDS  = 50;      // крон раз в минуту, уходим раньше следующего запуска
 const BATCH        = 10;      // событий за проход
-const MAX_ATTEMPTS = 3;       // после стольких неудач событие выбрасывается, причина в логе
+const MAX_ATTEMPTS = 5;       // после стольких неудач событие выбрасывается, причина в логе
 const THROTTLE_US  = 500000;  // 0.5 сек между вызовами Битрикс24 = 2 запроса/сек
-const ORDER_STATUS = 'new';   // статус нового заказа в RetailCRM
+const ORDER_STATUS = 'new';   // статус заказа, если стадия сделки не в таблице соответствия
+
+// Лог воркера: public/logs/worker1.log, worker2.log и так далее.
+// Как только текущий файл дорос до LOG_MAX_BYTES, пишем в следующий по номеру.
+const LOG_INDEX     = 1;
+const LOG_MAX_BYTES = 1024 * 1024 * 1024;   // 1 ГБ
+
+// Пауза перед следующей попыткой: после 1-й неудачи 1 минута, после 2-й 10 минут,
+// после 3-й час, после 4-й три часа. Если проблема на стороне RetailCRM,
+// событие переживёт её, а не сгорит за пять минут подряд идущих попыток.
+const RETRY_DELAYS = [60, 600, 3600, 10800];
 
 $startedAt = microtime(true);
 $config    = require __DIR__ . '/config.php';
 
-define('LOG_FILE',   __DIR__ . '/public/logs/worker.log');
+define('LOG_DIR',    __DIR__ . '/public/logs');
 define('B24_URL',    rtrim($config['URL_INCOMING_BITRIX'], '/') . '/');
 define('CRM_URL',    rtrim($config['URL_RETAILCRM'], '/'));
 define('CRM_KEY',    $config['API_KEY_RETAILCRM']);
 define('CRM_SITE',   $config['RETAILCRM_SITE']);
 define('OUR_FUNNEL', (string)$config['B24_DEAL_CATEGORY_ID']);
+
+// «Стадия сделки Битрикс24 -> статус заказа RetailCRM» из конфига,
+// строка вида «C17:NEW:new,C17:WON:client-confirmed».
+$stageToStatus = [];
+
+foreach (explode(',', (string)($config['B24_STAGE_TO_CRM_STATUS'] ?? '')) as $pair) {
+    // Разделитель — последнее двоеточие: в самом STAGE_ID оно тоже есть.
+    $pair   = trim($pair);
+    $at     = strrpos($pair, ':');
+    $status = $at === false ? '' : trim(substr($pair, $at + 1));
+
+    // Значение уходит в заказ как есть. Пустое (у стадии нет соответствия) —
+    // единственный случай, когда статус не шлём.
+    if ($status !== '') {
+        $stageToStatus[substr($pair, 0, $at)] = $status;
+    }
+}
+define('STAGE_TO_STATUS', $stageToStatus);
 
 $dbPath = $config['DB_PATH'] ?? 'var/integration.sqlite';
 if ($dbPath[0] !== '/' && strpos($dbPath, ':') === false) {
@@ -51,17 +83,46 @@ $pdo = new PDO('sqlite:' . $dbPath, null, null, [
 $pdo->exec('PRAGMA busy_timeout = 10000');
 $pdo->exec(
     'CREATE TABLE IF NOT EXISTS deal_orders (
-        deal_id     TEXT PRIMARY KEY,
-        external_id TEXT NOT NULL,
-        order_id    INTEGER,
-        created_at  TEXT NOT NULL,
-        updated_at  TEXT NOT NULL
+        deal_id      TEXT PRIMARY KEY,
+        external_id  TEXT NOT NULL,
+        order_id     INTEGER,
+        order_number TEXT,
+        response     TEXT,
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
     )'
 );
 
-$events = $pdo->query('SELECT * FROM events_in ORDER BY id LIMIT ' . BATCH)->fetchAll();
+// Таблица могла остаться от прошлой версии скрипта — дополняем её колонками.
+$existing = array_column($pdo->query('PRAGMA table_info(deal_orders)')->fetchAll(), 'name');
+foreach (['order_number', 'response'] as $column) {
+    if (!in_array($column, $existing, true)) {
+        $pdo->exec('ALTER TABLE deal_orders ADD COLUMN ' . $column . ' TEXT');
+    }
+}
 
-writeLog('RUN', 'start: sobytiy v pachke ' . count($events));
+// Берём события, у которых пауза после прошлой неудачи уже вышла.
+// updated_at пишет PHP в местном времени сервера, поэтому и «сейчас» берём оттуда же,
+// а не sqlite-шный datetime('now') — он в UTC, и сравнение было бы кривым.
+$delayCases = '';
+foreach (RETRY_DELAYS as $i => $seconds) {
+    $delayCases .= ' WHEN ' . ($i + 1) . ' THEN ' . $seconds;
+}
+$select = $pdo->prepare(
+    "SELECT * FROM events_in
+      WHERE attempts = 0
+         OR datetime(updated_at, '+' || (CASE attempts$delayCases ELSE 0 END) || ' seconds') <= ?
+      ORDER BY id LIMIT " . BATCH
+);
+$select->execute([date('Y-m-d H:i:s')]);
+$events = $select->fetchAll();
+
+// В лог пишем, только когда есть что обрабатывать: крон дёргает воркер раз
+// в минуту, и строка о пустом запуске давала бы 1440 записей в сутки.
+// В терминал печатаем всегда — при ручном запуске нужно видеть, что скрипт живой.
+if ($events) {
+    writeLog('RUN', 'start: sobytiy v pachke ' . count($events));
+}
 echo 'Sobytiy k obrabotke: ' . count($events) . "\n";
 
 $sent = $failed = $dropped = 0;
@@ -99,15 +160,16 @@ foreach ($events as $event) {
         $order    = buildOrder($dealId, $deal, $products, $contact);
 
         // Отправляли эту сделку раньше — правим заказ, нет — создаём.
-        $known  = findSentOrder($pdo, $dealId);
-        $result = $known === null ? createRetailOrder($order) : updateRetailOrder($order);
+        $isCreate = findSentOrder($pdo, $dealId) === null;
+        $result   = $isCreate ? createRetailOrder($order) : updateRetailOrder($order);
 
         // Заказ в RetailCRM есть, а у нас записи о нём нет (первый запуск после
         // потери базы, ручное создание). Правим вместо повторного создания —
         // иначе событие вечно висело бы с «Order already exists».
-        if (!$result['ok'] && $known === null && orderAlreadyExists($result)) {
+        if (!$result['ok'] && $isCreate && orderAlreadyExists($result)) {
             echo "  zakaz uzhe est v RetailCRM, pravim\n";
-            $result = updateRetailOrder($order);
+            $isCreate = false;
+            $result   = updateRetailOrder($order);
         }
 
         if (!$result['ok']) {
@@ -115,13 +177,13 @@ foreach ($events as $event) {
         }
 
         $orderId = $result['data']['id'] ?? null;
-        rememberSentOrder($pdo, $dealId, $order['externalId'], $orderId);
+        rememberSentOrder($pdo, $dealId, $order['externalId'], $result, $isCreate);
         deleteEvent($pdo, $eventId);
 
         $sent++;
-        $what = $known === null ? 'sozdan' : 'obnovlen';
+        $what = $isCreate ? 'sozdan' : 'obnovlen';
         writeLog('OK', "sdelka $dealId: zakaz $what, RetailCRM id " . ($orderId ?: '?')
-            . ", externalId {$order['externalId']}, pozitsiy " . count($order['items']));
+            . ", externalId {$order['externalId']}, pozitsiy " . count($order['items'] ?? []));
         echo "  OK: zakaz $what, RetailCRM id " . ($orderId ?: '?') . "\n";
 
     } catch (Throwable $e) {
@@ -143,10 +205,15 @@ foreach ($events as $event) {
     }
 }
 
+
 $elapsed = round(microtime(true) - $startedAt, 1);
-$total   = "otpravleno $sent, oshibok $failed, udaleno chuzhih $dropped, {$elapsed} sek";
-writeLog('RUN', 'konets: ' . $total);
-echo "\nITOGO: $total\n";
+
+if ($sent !== 0) {
+    $total   = "otpravleno $sent, oshibok $failed, udaleno chuzhih $dropped, {$elapsed} sek";
+    writeLog('RUN', 'konets: ' . $total);
+    echo "\nITOGO: $total\n";
+}
+
 
 flock($lock, LOCK_UN);
 fclose($lock);
@@ -217,16 +284,29 @@ function buildOrder(string $dealId, array $deal, array $products, array $contact
 
     $order = [
         'externalId'      => 'B24-' . $dealId,
-        'createdAt'       => date('Y-m-d H:i:s'),
         'firstName'       => (string)($contact['NAME'] ?? ''),
         'lastName'        => (string)($contact['LAST_NAME'] ?? ''),
         'patronymic'      => (string)($contact['SECOND_NAME'] ?? ''),
         'phone'           => (string)($contact['PHONE'][0]['VALUE'] ?? ''),
         'email'           => (string)($contact['EMAIL'][0]['VALUE'] ?? ''),
         'customerComment' => (string)($deal['COMMENTS'] ?? ''),
-        'managerComment'  => 'Создано колцентром, сделка Битрикс24 #' . $dealId,
+        'managerComment'  => (string)($deal['COMMENTS'] ?? ''),
+        // Состав заказа всегда берём из сделки целиком: колцентр — источник
+        // правды. Убрали товар из сделки — он должен уйти и из заказа,
+        // а RetailCRM удаляет всё, чего нет в items.
         'items'           => $items,
     ];
+
+    // Статус заказа ведёт колцентр: стадия сделки -> статус RetailCRM (config.php).
+    $stage = (string)($deal['STAGE_ID'] ?? '');
+
+    if (isset(STAGE_TO_STATUS[$stage])) {
+        $order['status'] = STAGE_TO_STATUS[$stage];
+        echo '  status zakaza: ' . STAGE_TO_STATUS[$stage] . " (stadiya $stage)\n";
+    } else {
+        writeLog('WARN', "sdelka $dealId: stadiya '$stage' ne v B24_STAGE_TO_CRM_STATUS - status ne menyaem");
+        echo "  VNIMANIE: stadiya '$stage' ne v tablitse sootvetstviya, status ne menyaem\n";
+    }
 
     // Внутренний ID покупателя RetailCRM: на сделке — UF_CRM_1787644902140,
     // на контакте — UF_CRM_1787593119819. Без него RetailCRM заведёт нового.
@@ -250,7 +330,11 @@ function buildOrder(string $dealId, array $deal, array $products, array $contact
 /** POST /api/v5/orders/create */
 function createRetailOrder(array $order): array
 {
-    $order['status'] = ORDER_STATUS;
+    // Дату создания ставим один раз: при редактировании её не шлём, иначе
+    // каждое изменение сделки сдвигало бы дату создания заказа.
+    $order['createdAt'] = date('Y-m-d H:i:s');
+    // Стадия не опозналась — новый заказ всё равно должен иметь статус.
+    $order['status']    = $order['status'] ?? ORDER_STATUS;
 
     return callRetailCrm(CRM_URL . '/api/v5/orders/create', [
         'site'  => CRM_SITE,
@@ -258,7 +342,7 @@ function createRetailOrder(array $order): array
     ]);
 }
 
-/** POST /api/v5/orders/{externalId}/edit — статус не трогаем, его ведёт клиент. */
+/** POST /api/v5/orders/{externalId}/edit — состав и статус приезжают из сделки. */
 function updateRetailOrder(array $order): array
 {
     $url = CRM_URL . '/api/v5/orders/' . rawurlencode($order['externalId']) . '/edit';
@@ -291,14 +375,33 @@ function findSentOrder(PDO $pdo, string $dealId): ?array
     return $row ?: null;
 }
 
-function rememberSentOrder(PDO $pdo, string $dealId, string $externalId, ?int $orderId): void
+/**
+ * Запоминает соответствие «сделка -> заказ».
+ *
+ * Ответ RetailCRM кладём строкой в response, но ТОЛЬКО с создания заказа:
+ * в нём id и номер заказа, карточка покупателя с адресом и сегментами,
+ * менеджер, валюта — разбирать это будем на следующих этапах. Что возвращает
+ * edit, мы ещё не смотрели, поэтому сохранённый ответ им не перезаписываем.
+ *
+ * COALESCE делает ровно это: NULL из редактирования не затирает то,
+ * что уже лежит в строке.
+ */
+function rememberSentOrder(PDO $pdo, string $dealId, string $externalId, array $result, bool $isCreate): void
 {
-    $now = date('Y-m-d H:i:s');
+    $orderId  = $result['data']['id'] ?? null;
+    $number   = $result['data']['order']['number'] ?? null;
+    $response = $isCreate ? $result['body'] : null;
+    $now      = date('Y-m-d H:i:s');
+
     $pdo->prepare(
-        'INSERT INTO deal_orders (deal_id, external_id, order_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(deal_id) DO UPDATE SET order_id = excluded.order_id, updated_at = excluded.updated_at'
-    )->execute([$dealId, $externalId, $orderId, $now, $now]);
+        'INSERT INTO deal_orders (deal_id, external_id, order_id, order_number, response, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(deal_id) DO UPDATE SET
+             order_id     = COALESCE(excluded.order_id, deal_orders.order_id),
+             order_number = COALESCE(excluded.order_number, deal_orders.order_number),
+             response     = COALESCE(excluded.response, deal_orders.response),
+             updated_at   = excluded.updated_at'
+    )->execute([$dealId, $externalId, $orderId, $number, $response, $now, $now]);
 }
 
 function deleteEvent(PDO $pdo, int $eventId): void
@@ -426,13 +529,36 @@ function callRetailCrm(string $url, array $form): array
     ];
 }
 
-function writeLog(string $type, string $message, string $id = '--------'): void
+/**
+ * В какой файл писать: worker1.log, пока он меньше LOG_MAX_BYTES,
+ * дальше worker2.log и так далее. Считаем один раз за запуск —
+ * за 50 секунд работы файл на гигабайт не вырастет.
+ */
+function logFile(): string
 {
-    $dir = dirname(LOG_FILE);
-    if (!is_dir($dir)) {
-        mkdir($dir, 0775, true);
+    static $file = null;
+
+    if ($file !== null) {
+        return $file;
     }
 
+    if (!is_dir(LOG_DIR)) {
+        mkdir(LOG_DIR, 0775, true);
+    }
+
+    $index = LOG_INDEX;
+    while (true) {
+        $candidate = LOG_DIR . '/worker' . $index . '.log';
+        if (!file_exists($candidate) || filesize($candidate) < LOG_MAX_BYTES) {
+            $file = $candidate;
+            return $file;
+        }
+        $index++;
+    }
+}
+
+function writeLog(string $type, string $message, string $id = '--------'): void
+{
     $line = sprintf("[%s] [%s] %s: %s\n", date('Y-m-d H:i:s'), $id, $type, $message);
-    file_put_contents(LOG_FILE, $line, FILE_APPEND | LOCK_EX);
+    file_put_contents(logFile(), $line, FILE_APPEND | LOCK_EX);
 }

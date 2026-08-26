@@ -21,47 +21,97 @@ function loadEnv(string $path): array
 
 loadEnv(__DIR__ . '/.env');
 $urlBitrixApi = getenv('URL_INCOMING_BITRIX');
-$data = json_decode(file_get_contents(__DIR__ . '/ids.json'), true);
+// Список товаров берём из портала, а не из сохранённого ids.json: в том файле
+// лежала только первая страница ответа (50 из 88, «next»: 50), поэтому в прошлый
+// раз у 38 товаров валюта так и осталась старой. catalog.product.list отдаёт
+// по 50 позиций за раз — идём страницами по полю next, пока они не кончатся.
+$goods = [];
+$start = 0;
 
+while (true) {
+    $page = postJson($urlBitrixApi . "catalog.product.list", [
+        "select" => ["id", "iblockId", "name"],
+        "filter" => ["iblockId" => 19],
+        "order"  => ["id" => "ASC"],
+        "start"  => $start,
+    ])["data"] ?? [];
 
-$goods = $data["result"]["products"];
+    $rows  = $page["result"]["products"] ?? [];
+    $goods = array_merge($goods, $rows);
 
-$i = 1;
+    echo "Stranitsa s $start: polucheno " . count($rows) . ", vsego v portale " . ($page["total"] ?? '?') . "\n";
+
+    if (!isset($page["next"]) || $rows === []) {
+        break;
+    }
+    $start = $page["next"];
+    usleep(500 * 1000);
+}
+
+echo "Tovarov k obnovleniyu: " . count($goods) . "\n\n";
+
+$updated = 0;
+$noPrice = 0;
+$failed  = 0;
+$number  = 0;
 
 foreach ($goods as $good) {
-
+    $number++;
     $productId = $good["id"];
 
-    $result = postJson($urlBitrixApi . "catalog.price.list", [
+    $prices = postJson($urlBitrixApi . "catalog.price.list", [
         "select" => ["id", "productId", "price", "currency"],
         "filter" => [ "productId" => $productId ]
-    ])["data"]["result"] ?? [];
+    ])["data"]["result"]["prices"] ?? [];
+    usleep(500 * 1000);
 
-    $priceArray = $result["prices"][0] ?? [];
-
-
-    if (empty($priceArray)) {
+    if (empty($prices)) {
+        $noPrice++;
+        printf("[%d/%d] BEZ TSENY  tovar %s (%s)\n", $number, count($goods), $productId, $good["name"]);
         continue;
     }
 
-    $priceId = $priceArray["id"];
-    $price = $priceArray["price"];
-    $currency = "BYN";
+    // У товара может быть несколько типов цен — проходим все, чтобы валюта
+    // не осталась старой ни у одной строки.
+    foreach ($prices as $price) {
+        $response = postJson($urlBitrixApi . "catalog.price.update", [
+            "id"     => $price["id"],
+            "fields" => [ "price" => $price["price"], "currency" => "BYN" ]
+        ]);
+        usleep(500 * 1000);
 
-
-    var_dump(postJson($urlBitrixApi . "catalog.price.update", [
-        "id" => $priceId,
-        "fields" => [ "price" => $price, "currency" => $currency ]
-        ]
-        )
-    );
-    usleep(500 * 1000);
-
-    //$i++;
-    //if ($i === 10) break;
-
+        if (isset($response["data"]["result"])) {
+            $updated++;
+            printf(
+                "[%d/%d] OK         tovar %-4s tsena %s: %s %s -> BYN  (%s)\n",
+                $number,
+                count($goods),
+                $productId,
+                $price["id"],
+                $price["price"],
+                $price["currency"],
+                $good["name"]
+            );
+        } else {
+            $failed++;
+            $error = $response["error"]
+                ?? trim(($response["data"]["error"] ?? '') . ' ' . ($response["data"]["error_description"] ?? ''));
+            if ($error === '') {
+                $error = 'HTTP ' . $response["code"] . ': ' . substr($response["body"], 0, 300);
+            }
+            printf(
+                "[%d/%d] OSHIBKA    tovar %s, tsena %s: %s\n",
+                $number,
+                count($goods),
+                $productId,
+                $price["id"],
+                $error
+            );
+        }
+    }
 }
 
+printf("\nObnovleno tsen: %d, tovarov bez tseny: %d, oshibok: %d\n", $updated, $noPrice, $failed);
 echo "Конец скрипта";
 
 

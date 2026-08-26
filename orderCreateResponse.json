@@ -1,0 +1,615 @@
+{
+    "success": true,
+    "id": 12171,
+    "order": {
+        "slug": 12171,
+        "bonusesCreditTotal": 0,
+        "bonusesChargeTotal": 0,
+        "id": 12171,
+        "number": "12171A",
+        "externalId": "B24-1869",
+        "orderType": "main",
+        "orderMethod": "shopping-cart",
+        "privilegeType": "none",
+        "countryIso": "BY",
+        "createdAt": "2026-08-25 14:15:55",
+        "statusUpdatedAt": "2026-08-25 17:15:55",
+        "summ": 0,
+        "totalSumm": 0,
+        "prepaySum": 0,
+        "purchaseSumm": 0,
+        "markDatetime": "2026-08-25 17:15:55",
+        "lastName": "",
+        "firstName": "Лапикова Татьяна",
+        "patronymic": "",
+        "phone": "+375291684967",
+        "email": "",
+        "call": false,
+        "expired": false,
+        "customerComment": "",
+        "managerComment": "Создано колцентром, сделка Битрикс24 #1869",
+        "managerId": 21,
+        "customer": {
+            "type": "customer",
+            "id": 8862,
+            "externalId": "1725",
+            "isContact": false,
+            "createdAt": "2026-05-22 13:32:30",
+            "managerId": 21,
+            "vip": false,
+            "bad": false,
+            "site": "fungiline",
+            "contragent": {
+                "contragentType": "individual"
+            },
+            "tags": [],
+            "customFields": {
+                "quiz": false,
+                "moyskladexternalid": "ecc37a7e-55e2-11f1-0a80-053e001de50f",
+                "poluchen_otzyv_s_fivly_ru": false,
+                "poluchena_otsenka_s_fivly_ru": false
+            },
+            "personalDiscount": 0,
+            "marginSumm": 74,
+            "totalSumm": 74,
+            "averageSumm": 74,
+            "ordersCount": 1,
+            "ticketsCount": 0,
+            "costSumm": 0,
+            "address": {
+                "id": 6456,
+                "countryIso": "BY",
+                "region": "Могилевская",
+                "city": "Могилев",
+                "text": "Чистая 12"
+            },
+            "segments": [
+                {
+                    "id": 45,
+                    "code": "belarus",
+                    "name": "Беларусь",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 2780,
+                    "active": true
+                },
+                {
+                    "id": 48,
+                    "code": "srednei-davnosti",
+                    "name": "Средней давности",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 1067,
+                    "active": true
+                },
+                {
+                    "id": 52,
+                    "code": "malenkaia-summa-pokupok",
+                    "name": "Маленькая сумма покупок",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 5829,
+                    "active": true
+                },
+                {
+                    "id": 55,
+                    "code": "nizkii-ltv",
+                    "name": "Низкий LTV (<100)",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 1922,
+                    "active": true
+                },
+                {
+                    "id": 64,
+                    "code": "bez-otmen",
+                    "name": "Без отмен",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 6120,
+                    "active": true
+                },
+                {
+                    "id": 69,
+                    "code": "pol-ne-ukazan",
+                    "name": "Пол не указан",
+                    "createdAt": "2025-06-17 00:35:48",
+                    "isDynamic": true,
+                    "customersCount": 6770,
+                    "active": true
+                },
+                {
+                    "id": 77,
+                    "code": "novyi-ezhovik-60",
+                    "name": "Купил ежовик 60 капс",
+                    "createdAt": "2025-09-08 17:41:13",
+                    "isDynamic": true,
+                    "customersCount": 611,
+                    "active": true
+                },
+                {
+                    "id": 88,
+                    "code": "dlia-rassylki",
+                    "name": "Для рассылки",
+                    "createdAt": "2025-09-19 09:35:54",
+                    "isDynamic": true,
+                    "customersCount": 3698,
+                    "active": true
+                },
+                {
+                    "id": 98,
+                    "code": "klienty-s-zakazami",
+                    "name": "Клиенты с заказами",
+                    "createdAt": "2025-11-14 17:19:13",
+                    "isDynamic": true,
+                    "customersCount": 2351,
+                    "active": true
+                },
+                {
+                    "id": 111,
+                    "code": "novyi-segment-1",
+                    "name": "Новый сегмент",
+                    "createdAt": "2025-12-28 19:52:52",
+                    "isDynamic": true,
+                    "customersCount": 5498,
+                    "active": true
+                },
+                {
+                    "id": 118,
+                    "code": "ne-pokupali-myco",
+                    "name": "Не покупали MYCO Женщины",
+                    "createdAt": "2026-01-26 12:05:13",
+                    "isDynamic": true,
+                    "customersCount": 3004,
+                    "active": true
+                },
+                {
+                    "id": 119,
+                    "code": "ne-pokupali-nedavno-daily",
+                    "name": "Не Покупали недавно Daily",
+                    "createdAt": "2026-02-10 11:58:30",
+                    "isDynamic": true,
+                    "customersCount": 6765,
+                    "active": true
+                },
+                {
+                    "id": 130,
+                    "code": "pokupali-ezhovik",
+                    "name": "Покупали Ежовик",
+                    "createdAt": "2026-03-23 11:20:32",
+                    "isDynamic": true,
+                    "customersCount": 2682,
+                    "active": true
+                },
+                {
+                    "id": 135,
+                    "code": "kupil-ezhovik-60-sms-s-email",
+                    "name": "Купил ежовик 60 SMS с email",
+                    "createdAt": "2026-05-25 10:12:00",
+                    "isDynamic": true,
+                    "customersCount": 805,
+                    "active": true
+                },
+                {
+                    "id": 139,
+                    "code": "ezhovik-korditseps-vse",
+                    "name": "Ежовик → Кордицепс (все)",
+                    "createdAt": "2026-05-25 12:29:29",
+                    "isDynamic": true,
+                    "customersCount": 2465,
+                    "active": true
+                },
+                {
+                    "id": 141,
+                    "code": "win-back",
+                    "name": "Win-back",
+                    "createdAt": "2026-05-25 14:39:24",
+                    "isDynamic": true,
+                    "customersCount": 216,
+                    "active": true
+                },
+                {
+                    "id": 142,
+                    "code": "pervyi-zakaz-na-ezhovik-prozvan-14-dnei",
+                    "name": "Первый заказ на Ежовик прозвон 14 дней",
+                    "createdAt": "2026-06-24 13:26:06",
+                    "isDynamic": true,
+                    "customersCount": 1211,
+                    "active": true
+                },
+                {
+                    "id": 143,
+                    "code": "novyi-segment-6",
+                    "name": "Для распродажи (старые)",
+                    "createdAt": "2026-07-04 21:33:31",
+                    "isDynamic": true,
+                    "customersCount": 1432,
+                    "active": true
+                },
+                {
+                    "id": 144,
+                    "code": "kopiia-est-vypolnennyi-zakaz-v-predydushchie-30-dnei",
+                    "name": "Есть выполненный заказ в предыдущие полгода",
+                    "createdAt": "2026-07-04 21:49:44",
+                    "isDynamic": true,
+                    "customersCount": 1632,
+                    "active": true
+                },
+                {
+                    "id": 148,
+                    "code": "e-winners-test",
+                    "name": "E winners test",
+                    "createdAt": "2026-08-19 14:38:37",
+                    "isDynamic": true,
+                    "customersCount": 214,
+                    "active": true
+                }
+            ],
+            "firstName": "Татьяна",
+            "lastName": "Лапикова",
+            "presumableSex": "female",
+            "email": "tatynalap@mail.ru",
+            "customerSubscriptions": [
+                {
+                    "subscription": {
+                        "id": 11,
+                        "channel": "email",
+                        "name": "Без тематики",
+                        "code": "default_marketing",
+                        "active": true,
+                        "autoSubscribe": true,
+                        "ordering": 1
+                    },
+                    "subscribed": true
+                }
+            ],
+            "phones": [
+                {
+                    "number": "375291684967"
+                }
+            ],
+            "source": {
+                "source": "ig",
+                "medium": "128_2",
+                "campaign": "id128",
+                "keyword": "120245580757960649",
+                "content": "120245580758980649"
+            },
+            "mgCustomers": [
+                {
+                    "id": 2452,
+                    "externalId": 2470,
+                    "mgChannel": {
+                        "allowedSendByPhone": false,
+                        "id": 16,
+                        "externalId": 13,
+                        "type": "consultant",
+                        "active": true,
+                        "name": "Fungiline.by"
+                    }
+                }
+            ]
+        },
+        "contact": {
+            "type": "customer",
+            "id": 8862,
+            "externalId": "1725",
+            "isContact": false,
+            "createdAt": "2026-05-22 13:32:30",
+            "managerId": 21,
+            "vip": false,
+            "bad": false,
+            "site": "fungiline",
+            "contragent": {
+                "contragentType": "individual"
+            },
+            "tags": [],
+            "customFields": {
+                "quiz": false,
+                "moyskladexternalid": "ecc37a7e-55e2-11f1-0a80-053e001de50f",
+                "poluchen_otzyv_s_fivly_ru": false,
+                "poluchena_otsenka_s_fivly_ru": false
+            },
+            "personalDiscount": 0,
+            "marginSumm": 74,
+            "totalSumm": 74,
+            "averageSumm": 74,
+            "ordersCount": 1,
+            "ticketsCount": 0,
+            "costSumm": 0,
+            "address": {
+                "id": 6456,
+                "countryIso": "BY",
+                "region": "Могилевская",
+                "city": "Могилев",
+                "text": "Чистая 12"
+            },
+            "segments": [
+                {
+                    "id": 45,
+                    "code": "belarus",
+                    "name": "Беларусь",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 2780,
+                    "active": true
+                },
+                {
+                    "id": 48,
+                    "code": "srednei-davnosti",
+                    "name": "Средней давности",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 1067,
+                    "active": true
+                },
+                {
+                    "id": 52,
+                    "code": "malenkaia-summa-pokupok",
+                    "name": "Маленькая сумма покупок",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 5829,
+                    "active": true
+                },
+                {
+                    "id": 55,
+                    "code": "nizkii-ltv",
+                    "name": "Низкий LTV (<100)",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 1922,
+                    "active": true
+                },
+                {
+                    "id": 64,
+                    "code": "bez-otmen",
+                    "name": "Без отмен",
+                    "createdAt": "2025-06-17 00:35:47",
+                    "isDynamic": true,
+                    "customersCount": 6120,
+                    "active": true
+                },
+                {
+                    "id": 69,
+                    "code": "pol-ne-ukazan",
+                    "name": "Пол не указан",
+                    "createdAt": "2025-06-17 00:35:48",
+                    "isDynamic": true,
+                    "customersCount": 6770,
+                    "active": true
+                },
+                {
+                    "id": 77,
+                    "code": "novyi-ezhovik-60",
+                    "name": "Купил ежовик 60 капс",
+                    "createdAt": "2025-09-08 17:41:13",
+                    "isDynamic": true,
+                    "customersCount": 611,
+                    "active": true
+                },
+                {
+                    "id": 88,
+                    "code": "dlia-rassylki",
+                    "name": "Для рассылки",
+                    "createdAt": "2025-09-19 09:35:54",
+                    "isDynamic": true,
+                    "customersCount": 3698,
+                    "active": true
+                },
+                {
+                    "id": 98,
+                    "code": "klienty-s-zakazami",
+                    "name": "Клиенты с заказами",
+                    "createdAt": "2025-11-14 17:19:13",
+                    "isDynamic": true,
+                    "customersCount": 2351,
+                    "active": true
+                },
+                {
+                    "id": 111,
+                    "code": "novyi-segment-1",
+                    "name": "Новый сегмент",
+                    "createdAt": "2025-12-28 19:52:52",
+                    "isDynamic": true,
+                    "customersCount": 5498,
+                    "active": true
+                },
+                {
+                    "id": 118,
+                    "code": "ne-pokupali-myco",
+                    "name": "Не покупали MYCO Женщины",
+                    "createdAt": "2026-01-26 12:05:13",
+                    "isDynamic": true,
+                    "customersCount": 3004,
+                    "active": true
+                },
+                {
+                    "id": 119,
+                    "code": "ne-pokupali-nedavno-daily",
+                    "name": "Не Покупали недавно Daily",
+                    "createdAt": "2026-02-10 11:58:30",
+                    "isDynamic": true,
+                    "customersCount": 6765,
+                    "active": true
+                },
+                {
+                    "id": 130,
+                    "code": "pokupali-ezhovik",
+                    "name": "Покупали Ежовик",
+                    "createdAt": "2026-03-23 11:20:32",
+                    "isDynamic": true,
+                    "customersCount": 2682,
+                    "active": true
+                },
+                {
+                    "id": 135,
+                    "code": "kupil-ezhovik-60-sms-s-email",
+                    "name": "Купил ежовик 60 SMS с email",
+                    "createdAt": "2026-05-25 10:12:00",
+                    "isDynamic": true,
+                    "customersCount": 805,
+                    "active": true
+                },
+                {
+                    "id": 139,
+                    "code": "ezhovik-korditseps-vse",
+                    "name": "Ежовик → Кордицепс (все)",
+                    "createdAt": "2026-05-25 12:29:29",
+                    "isDynamic": true,
+                    "customersCount": 2465,
+                    "active": true
+                },
+                {
+                    "id": 141,
+                    "code": "win-back",
+                    "name": "Win-back",
+                    "createdAt": "2026-05-25 14:39:24",
+                    "isDynamic": true,
+                    "customersCount": 216,
+                    "active": true
+                },
+                {
+                    "id": 142,
+                    "code": "pervyi-zakaz-na-ezhovik-prozvan-14-dnei",
+                    "name": "Первый заказ на Ежовик прозвон 14 дней",
+                    "createdAt": "2026-06-24 13:26:06",
+                    "isDynamic": true,
+                    "customersCount": 1211,
+                    "active": true
+                },
+                {
+                    "id": 143,
+                    "code": "novyi-segment-6",
+                    "name": "Для распродажи (старые)",
+                    "createdAt": "2026-07-04 21:33:31",
+                    "isDynamic": true,
+                    "customersCount": 1432,
+                    "active": true
+                },
+                {
+                    "id": 144,
+                    "code": "kopiia-est-vypolnennyi-zakaz-v-predydushchie-30-dnei",
+                    "name": "Есть выполненный заказ в предыдущие полгода",
+                    "createdAt": "2026-07-04 21:49:44",
+                    "isDynamic": true,
+                    "customersCount": 1632,
+                    "active": true
+                },
+                {
+                    "id": 148,
+                    "code": "e-winners-test",
+                    "name": "E winners test",
+                    "createdAt": "2026-08-19 14:38:37",
+                    "isDynamic": true,
+                    "customersCount": 214,
+                    "active": true
+                }
+            ],
+            "firstName": "Татьяна",
+            "lastName": "Лапикова",
+            "presumableSex": "female",
+            "email": "tatynalap@mail.ru",
+            "customerSubscriptions": [
+                {
+                    "subscription": {
+                        "id": 11,
+                        "channel": "email",
+                        "name": "Без тематики",
+                        "code": "default_marketing",
+                        "active": true,
+                        "autoSubscribe": true,
+                        "ordering": 1
+                    },
+                    "subscribed": true
+                },
+                {
+                    "subscription": {
+                        "id": 12,
+                        "channel": "sms",
+                        "name": "Без тематики",
+                        "code": "default_marketing",
+                        "active": true,
+                        "autoSubscribe": true,
+                        "ordering": 1
+                    },
+                    "subscribed": true
+                },
+                {
+                    "subscription": {
+                        "id": 13,
+                        "channel": "waba",
+                        "name": "Без тематики",
+                        "code": "default_marketing",
+                        "active": true,
+                        "autoSubscribe": true,
+                        "ordering": 1
+                    },
+                    "subscribed": true
+                },
+                {
+                    "subscription": {
+                        "id": 15,
+                        "channel": "mg",
+                        "name": "Без тематики",
+                        "code": "default_marketing",
+                        "active": true,
+                        "autoSubscribe": true,
+                        "ordering": 1
+                    },
+                    "subscribed": true
+                }
+            ],
+            "phones": [
+                {
+                    "number": "375291684967"
+                }
+            ],
+            "source": {
+                "source": "ig",
+                "medium": "128_2",
+                "campaign": "id128",
+                "keyword": "120245580757960649",
+                "content": "120245580758980649"
+            },
+            "mgCustomers": [
+                {
+                    "id": 2452,
+                    "externalId": 2470,
+                    "mgChannel": {
+                        "allowedSendByPhone": false,
+                        "id": 16,
+                        "externalId": 13,
+                        "type": "consultant",
+                        "active": true,
+                        "name": "Fungiline.by"
+                    }
+                }
+            ]
+        },
+        "contragent": {
+            "contragentType": "individual"
+        },
+        "delivery": {
+            "cost": 0,
+            "netCost": 0,
+            "address": {
+                "city": "Могилев",
+                "text": "Могилев, Чистая 12"
+            }
+        },
+        "site": "fungiline",
+        "status": "new",
+        "items": [],
+        "payments": [],
+        "fromApi": true,
+        "shipmentStore": "warehouse",
+        "shipped": false,
+        "links": [],
+        "customFields": {
+            "ne_otpravliat_klientu_ssylku_na_otzyv_fivly_ru": false,
+            "oplata_zakaza": false
+        },
+        "currency": "BYN"
+    }
+}

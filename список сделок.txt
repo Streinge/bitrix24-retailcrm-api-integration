@@ -1,0 +1,215 @@
+[1/215] OK   kontakt 819 (Лапикова Татьяна) -> sdelka 1869
+[2/215] OK   kontakt 821 (Заяц Тамара Николаевна) -> sdelka 1881
+[3/215] OK   kontakt 823 (Якименко Александ) -> sdelka 1883
+[4/215] OK   kontakt 825 (Данильчик Татьяна) -> sdelka 1885
+[5/215] OK   kontakt 827 (Исаенко Светлана) -> sdelka 1887
+[6/215] OK   kontakt 829 (Белецкая Наталья) -> sdelka 1889
+[7/215] OK   kontakt 831 (Янкоу Уладзiмiр) -> sdelka 1891
+[8/215] OK   kontakt 833 (Бурая Вероника) -> sdelka 1893
+[9/215] OK   kontakt 835 (Yesayan Inna) -> sdelka 1895
+[10/215] OK   kontakt 837 (Нардин Надин) -> sdelka 1897
+[11/215] OK   kontakt 839 (Варганян Анна) -> sdelka 1899
+[12/215] OK   kontakt 841 (Владимир) -> sdelka 1901
+[13/215] OK   kontakt 843 (Гембицкая Галина) -> sdelka 1903
+[14/215] OK   kontakt 845 (Лещук Татьяна) -> sdelka 1905
+[15/215] OK   kontakt 847 (Акулич Наталья) -> sdelka 1907
+[16/215] OK   kontakt 849 (Тимончик Мария) -> sdelka 1909
+[17/215] OK   kontakt 851 (Каменков Александр) -> sdelka 1911
+[18/215] OK   kontakt 853 (Николенко Татьяна) -> sdelka 1913
+[19/215] OK   kontakt 855 (Бельский Антон) -> sdelka 1915
+[20/215] OK   kontakt 857 (Когут Александр) -> sdelka 1917
+[21/215] OK   kontakt 859 (Лой Вероника) -> sdelka 1919
+[22/215] OK   kontakt 861 (Свиридов Игорь) -> sdelka 1921
+[23/215] OK   kontakt 863 (Иванов Евгений) -> sdelka 1923
+[24/215] OK   kontakt 865 (Мелихов Владимир Анатольевич) -> sdelka 1925
+[25/215] OK   kontakt 867 (Трушко Артём Александрович) -> sdelka 1927
+[26/215] OK   kontakt 869 (Середич Максим) -> sdelka 1929
+[27/215] OK   kontakt 871 (Сторожева Ольга) -> sdelka 1931
+[28/215] OK   kontakt 873 (Старцев Дмитрий) -> sdelka 1933
+[29/215] OK   kontakt 875 (Гурова Илона) -> sdelka 1935
+[30/215] OK   kontakt 877 (Чумачева Диана) -> sdelka 1937
+[31/215] OK   kontakt 879 (Борисевич Яна) -> sdelka 1939
+[32/215] OK   kontakt 881 (Ярошевич Татьяна) -> sdelka 1941
+[33/215] OK   kontakt 883 (Папков Степан) -> sdelka 1943
+[34/215] OK   kontakt 885 (Гаспаревич Наталья) -> sdelka 1945
+[35/215] OK   kontakt 887 (Мышко Иван) -> sdelka 1947
+[36/215] OK   kontakt 889 (Колесникова Татьяна) -> sdelka 1949
+[37/215] OK   kontakt 891 (Каранец Карина) -> sdelka 1951
+[38/215] OK   kontakt 893 (Маргарита) -> sdelka 1953
+[39/215] OK   kontakt 895 (Кира) -> sdelka 1955
+[40/215] OK   kontakt 897 (Алена) -> sdelka 1957
+[41/215] OK   kontakt 899 (Александр) -> sdelka 1959
+[42/215] OK   kontakt 901 (Иванов Валентин) -> sdelka 1961
+[43/215] OK   kontakt 903 (Лисин Вячеслав) -> sdelka 1963
+[44/215] OK   kontakt 905 (Садковский Эдуард) -> sdelka 1965
+[45/215] OK   kontakt 907 (Путицкий Виктор) -> sdelka 1967
+[46/215] OK   kontakt 909 (Подстенная Елена) -> sdelka 1969
+[47/215] OK   kontakt 911 (Цукренко Татьяна) -> sdelka 1971
+[48/215] OK   kontakt 913 (Garastovitch Andrey) -> sdelka 1973
+[49/215] OK   kontakt 915 (Богданов Артур) -> sdelka 1975
+[50/215] OK   kontakt 917 (Звездова Анастасия) -> sdelka 1977
+[51/215] OK   kontakt 919 (Яроцкая Ольга) -> sdelka 1979
+[52/215] OK   kontakt 921 (Osipava Aliautsina) -> sdelka 1981
+[53/215] OK   kontakt 923 (Татарова Елена) -> sdelka 1983
+[54/215] OK   kontakt 925 (Миллко Никита) -> sdelka 1985
+[55/215] OK   kontakt 927 (Косарев Николай) -> sdelka 1987
+[56/215] OK   kontakt 929 (Олюшина Екатерина) -> sdelka 1989
+[57/215] OK   kontakt 931 (Голубчиков  Егор   Вячеславович) -> sdelka 1991
+[58/215] OK   kontakt 933 (Магер Влас  Витальевич) -> sdelka 1993
+[59/215] OK   kontakt 935 (Шелег Елена) -> sdelka 1995
+[60/215] OK   kontakt 937 (Семёнов Роберт) -> sdelka 1997
+[61/215] OK   kontakt 939 (Каранкевич Надежда) -> sdelka 1999
+[62/215] OK   kontakt 941 (Павел) -> sdelka 2001
+[63/215] OK   kontakt 943 (Цецерко Александр) -> sdelka 2003
+[64/215] OK   kontakt 945 (Лицкевич Виталий) -> sdelka 2005
+[65/215] OK   kontakt 947 (Климчик Алексей) -> sdelka 2007
+[66/215] OK   kontakt 949 (Коняев Сергей) -> sdelka 2009
+[67/215] OK   kontakt 951 (Семёнова Алеся) -> sdelka 2011
+[68/215] OK   kontakt 953 (Кошку Рома) -> sdelka 2013
+[69/215] OK   kontakt 955 (Кураш Максим) -> sdelka 2015
+[70/215] OK   kontakt 957 (Яскевич Александра) -> sdelka 2017
+[71/215] OK   kontakt 959 (Посох Денис) -> sdelka 2019
+[72/215] OK   kontakt 961 (Рожкова Татьяна) -> sdelka 2021
+[73/215] OK   kontakt 963 (Александр) -> sdelka 2023
+[74/215] OK   kontakt 965 (Варнель Ольга) -> sdelka 2025
+[75/215] OK   kontakt 967 (Воронина Елена) -> sdelka 2027
+[76/215] OK   kontakt 969 (Kурачева Мария) -> sdelka 2029
+[77/215] OK   kontakt 971 (Чернявская Мария) -> sdelka 2031
+[78/215] OK   kontakt 973 (Болтач Кирилл) -> sdelka 2033
+[79/215] OK   kontakt 975 (Ракитёнок Людмила) -> sdelka 2035
+[80/215] OK   kontakt 977 (Grintsevich Andrei) -> sdelka 2037
+[81/215] OK   kontakt 979 (Шаманская Марина) -> sdelka 2039
+[82/215] OK   kontakt 981 (Онохова-Журавлева Виктория) -> sdelka 2041
+[83/215] OK   kontakt 983 (Манёнок Наталия) -> sdelka 2043
+[84/215] OK   kontakt 985 (Пономарева Жанна) -> sdelka 2045
+[85/215] OK   kontakt 987 (Катульский Андрей) -> sdelka 2047
+[86/215] OK   kontakt 989 (Головко Андрей) -> sdelka 2049
+[87/215] OK   kontakt 991 (Лебедев Сергей) -> sdelka 2051
+[88/215] OK   kontakt 993 (Павлович Наталья) -> sdelka 2053
+[89/215] OK   kontakt 995 (Заяц Настя) -> sdelka 2055
+[90/215] OK   kontakt 997 (Маритинович Дарья) -> sdelka 2057
+[91/215] OK   kontakt 999 (Копаничук Александра) -> sdelka 2059
+[92/215] OK   kontakt 1001 (Скуловец Мария) -> sdelka 2061
+[93/215] OK   kontakt 1003 (Благинина Светлана) -> sdelka 2063
+[94/215] OK   kontakt 1005 (Барсов Павел) -> sdelka 2065
+[95/215] OK   kontakt 1007 (Nechai Vyacheslav) -> sdelka 2067
+[96/215] OK   kontakt 1009 (Лаврова Екатерина) -> sdelka 2069
+[97/215] OK   kontakt 1011 (Уфимцева татьяна) -> sdelka 2071
+[98/215] OK   kontakt 1013 (Бода Марина) -> sdelka 2073
+[99/215] OK   kontakt 1015 (Андрей) -> sdelka 2075
+[100/215] OK   kontakt 1017 (Трубач Олег) -> sdelka 2077
+[101/215] OK   kontakt 1019 (Складенко Денис) -> sdelka 2079
+[102/215] OK   kontakt 1021 (Боева Ольга) -> sdelka 2081
+[103/215] OK   kontakt 1023 (Почебыт Александр) -> sdelka 2083
+[104/215] OK   kontakt 1025 (Боритко Марина) -> sdelka 2085
+[105/215] OK   kontakt 1027 (Ирина) -> sdelka 2087
+[106/215] OK   kontakt 1029 (Олег) -> sdelka 2089
+[107/215] OK   kontakt 1031 (Шемец Александр) -> sdelka 2091
+[108/215] OK   kontakt 1033 (аноним Руслан) -> sdelka 2093
+[109/215] OK   kontakt 1035 (Бритько Наталья) -> sdelka 2095
+[110/215] OK   kontakt 1037 (Гусенок Елена) -> sdelka 2097
+[111/215] OK   kontakt 1039 (Иванов Кирилл) -> sdelka 2099
+[112/215] OK   kontakt 1041 (Рудь Николай) -> sdelka 2101
+[113/215] OK   kontakt 1043 (Орлов Антон) -> sdelka 2103
+[114/215] OK   kontakt 1045 (Вайткун Алексей) -> sdelka 2105
+[115/215] OK   kontakt 1047 (Горбач Андрей) -> sdelka 2107
+[116/215] OK   kontakt 1049 (Дубовик Роман) -> sdelka 2109
+[117/215] OK   kontakt 1051 (Вежновец Глеб) -> sdelka 2111
+[118/215] OK   kontakt 1053 (Колонович Владимир) -> sdelka 2113
+[119/215] OK   kontakt 1055 (Езерский Дмитрий) -> sdelka 2115
+[120/215] OK   kontakt 1057 (leyko igor) -> sdelka 2117
+[121/215] OK   kontakt 1059 (Шишов Юрий) -> sdelka 2119
+[122/215] OK   kontakt 1061 (Почёпка Ярослав) -> sdelka 2121
+[123/215] OK   kontakt 1063 (Хевук Тихон) -> sdelka 2123
+[124/215] OK   kontakt 1065 (Попутникова Ирина) -> sdelka 2125
+[125/215] OK   kontakt 1067 (Александр) -> sdelka 2127
+[126/215] OK   kontakt 1069 (Chachukha Dzmitry) -> sdelka 2129
+[127/215] OK   kontakt 1071 (Найденов Эдгар) -> sdelka 2131
+[128/215] OK   kontakt 1073 (Матюшенко Ульяна) -> sdelka 2133
+[129/215] OK   kontakt 1075 (Кравчик Наталия) -> sdelka 2135
+[130/215] OK   kontakt 1077 (Ербягина Наталья) -> sdelka 2137
+[131/215] OK   kontakt 1079 (Ланец Олег) -> sdelka 2139
+[132/215] OK   kontakt 1081 (Жуковский Андрей Александрович) -> sdelka 2141
+[133/215] OK   kontakt 1083 (МАЕВСКИЙ Сергей) -> sdelka 2143
+[134/215] OK   kontakt 1085 (Горушко Сергей) -> sdelka 2145
+[135/215] OK   kontakt 1087 (Виктор) -> sdelka 2147
+[136/215] OK   kontakt 1089 (Козаль Нелли) -> sdelka 2149
+[137/215] OK   kontakt 1091 (Лаговик Татьяна) -> sdelka 2151
+[138/215] OK   kontakt 1093 (Lobachev Денис) -> sdelka 2153
+[139/215] OK   kontakt 1095 (Housha Alena) -> sdelka 2155
+[140/215] OK   kontakt 1097 (Александр) -> sdelka 2157
+[141/215] OK   kontakt 1099 (Дунец Елизавета) -> sdelka 2159
+[142/215] OK   kontakt 1101 (Коломенцев Андрей) -> sdelka 2161
+[143/215] OK   kontakt 1103 (Беляцкий Виктор Юрьевич) -> sdelka 2163
+[144/215] OK   kontakt 1105 (Королёва Елена) -> sdelka 2165
+[145/215] OK   kontakt 1107 (Макаревич Таня) -> sdelka 2167
+[146/215] OK   kontakt 1109 (Arushanof Artem) -> sdelka 2169
+[147/215] OK   kontakt 1111 (Дедисклейн Николай Александрович) -> sdelka 2171
+[148/215] OK   kontakt 1113 (Семёнов Алексей) -> sdelka 2173
+[149/215] OK   kontakt 1115 (Фролова Мария) -> sdelka 2175
+[150/215] OK   kontakt 1117 (Хомик Богдан) -> sdelka 2177
+[151/215] OK   kontakt 1119 (Толпыга Лиза) -> sdelka 2179
+[152/215] OK   kontakt 1121 (Маркович Андрей) -> sdelka 2181
+[153/215] OK   kontakt 1123 (Ключник Татьяна) -> sdelka 2183
+[154/215] OK   kontakt 1125 (Мамаева Анастасия) -> sdelka 2185
+[155/215] OK   kontakt 1127 (sch lida) -> sdelka 2187
+[156/215] OK   kontakt 1129 (Капунова Анастасия) -> sdelka 2189
+[157/215] OK   kontakt 1131 (Зык Виктория) -> sdelka 2191
+[158/215] OK   kontakt 1133 (М Юлия) -> sdelka 2193
+[159/215] OK   kontakt 1135 (Хитрая Илона) -> sdelka 2195
+[160/215] OK   kontakt 1137 (Цеслюк Владислав) -> sdelka 2197
+[161/215] OK   kontakt 1139 (Громыко Сергей) -> sdelka 2199
+[162/215] OK   kontakt 1141 (Novatorskaya Tatsiana) -> sdelka 2201
+[163/215] OK   kontakt 1143 (Савчук Алексей) -> sdelka 2203
+[164/215] OK   kontakt 1145 (Савицкий Сергей) -> sdelka 2205
+[165/215] OK   kontakt 1147 (Витковский Валерий) -> sdelka 2207
+[166/215] OK   kontakt 1149 (Виталий) -> sdelka 2209
+[167/215] OK   kontakt 1151 (Лежава Андрей) -> sdelka 2211
+[168/215] OK   kontakt 1153 (Михаил) -> sdelka 2213
+[169/215] OK   kontakt 1155 (Вадим) -> sdelka 2215
+[170/215] OK   kontakt 1157 (Kavaleuskaya Iryna) -> sdelka 2217
+[171/215] OK   kontakt 1159 (Геннадьевич Александр) -> sdelka 2219
+[172/215] OK   kontakt 1161 (Воронович Юрий) -> sdelka 2221
+[173/215] OK   kontakt 1163 (Ростислав Климко) -> sdelka 2223
+[174/215] OK   kontakt 1165 (Flaxen Alexander) -> sdelka 2225
+[175/215] OK   kontakt 1167 (Коновчук Андрей) -> sdelka 2227
+[176/215] OK   kontakt 1169 (Бактеева Юлия) -> sdelka 2229
+[177/215] OK   kontakt 1171 (Ильичева Татьяна) -> sdelka 2231
+[178/215] OK   kontakt 1173 (tamants) -> sdelka 2233
+[179/215] OK   kontakt 1175 (Щигельский Александр) -> sdelka 2235
+[180/215] OK   kontakt 1177 (Емельянов Александр) -> sdelka 2237
+[181/215] OK   kontakt 1179 (Смола Вячеслав) -> sdelka 2239
+[182/215] OK   kontakt 1181 (Михновец Алексей) -> sdelka 2241
+[183/215] OK   kontakt 1183 (Яковец Юлиана) -> sdelka 2243
+[184/215] OK   kontakt 1185 (Кривонос Максим) -> sdelka 2245
+[185/215] OK   kontakt 1187 (Понеделко Иван) -> sdelka 2247
+[186/215] OK   kontakt 1189 (Александр) -> sdelka 2249
+[187/215] OK   kontakt 1191 (Чернобаев Владимир) -> sdelka 2251
+[188/215] OK   kontakt 1193 (Демиденко Елена) -> sdelka 2253
+[189/215] OK   kontakt 1195 (Семен) -> sdelka 2255
+[190/215] OK   kontakt 1197 (Пекарский Руслан) -> sdelka 2257
+[191/215] OK   kontakt 1199 (Алантьев Алексей) -> sdelka 2259
+[192/215] OK   kontakt 1201 (Чайковский Алексей) -> sdelka 2261
+[193/215] OK   kontakt 1203 (Чуманевич Александр) -> sdelka 2263
+[194/215] OK   kontakt 1205 (Былина Влад) -> sdelka 2265
+[195/215] OK   kontakt 1207 (Людчик Александар) -> sdelka 2267
+[196/215] OK   kontakt 1209 (Зеленковская Ольга) -> sdelka 2269
+[197/215] OK   kontakt 1211 (Макарчук Мария) -> sdelka 2271
+[198/215] OK   kontakt 1213 (Ануфриенко Денис) -> sdelka 2273
+[199/215] OK   kontakt 1215 (Сак Татьяна) -> sdelka 2275
+[200/215] OK   kontakt 1217 (Ушакова Юлия) -> sdelka 2277
+[201/215] OK   kontakt 1219 (Евневич Владислав) -> sdelka 2279
+[202/215] OK   kontakt 1221 (Качук Елена) -> sdelka 2281
+[203/215] OK   kontakt 1223 (Моравский Женя) -> sdelka 2283
+[204/215] OK   kontakt 1225 (Ходкевич Анна) -> sdelka 2285
+[205/215] OK   kontakt 1227 (Лицкевич Евгений) -> sdelka 2287
+[206/215] OK   kontakt 1229 (Оскирко Елена) -> sdelka 2289
+[207/215] OK   kontakt 1231 (Ярёменко Владислав) -> sdelka 2291
+[208/215] OK   kontakt 1233 (Давыдов Владимир) -> sdelka 2293
+[209/215] OK   kontakt 1235 (Перехоткина Ирина) -> sdelka 2295
+[210/215] OK   kontakt 1237 (2k Alex) -> sdelka 2297
+[211/215] OK   kontakt 1239 (Пилат Ирина) -> sdelka 2299
+[212/215] OK   kontakt 1241 (Зеленкевич Артем) -> sdelka 2301
+[213/215] OK   kontakt 1243 (Иванов Алексей) -> sdelka 2303
+[214/215] OK   kontakt 1245 (Артем) -> sdelka 2305
+[215/215] OK   kontakt 1247 (Ангур Александр) -> sdelka 2307

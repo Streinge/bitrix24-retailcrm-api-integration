@@ -175,6 +175,22 @@ CREATE INDEX IF NOT EXISTS ix_orders_out_deal
     ON orders_out (client_id, b24_deal_id);
 
 -- ---------------------------------------------------------------------------
+-- Соответствие «сделка колцентра -> заказ клиента». Ведёт workerPushOrders.php:
+-- по наличию строки он и решает, создавать заказ или править существующий.
+-- response — ответ RetailCRM целиком, строкой: номер заказа, карточка
+-- покупателя, менеджер и прочее, что понадобится на следующих этапах.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS deal_orders (
+    deal_id          TEXT PRIMARY KEY,
+    external_id      TEXT NOT NULL,
+    order_id         INTEGER,
+    order_number     TEXT,
+    response         TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+);
+
+-- ---------------------------------------------------------------------------
 -- Служебное хранилище: курсоры выборки из RetailCRM, метки времени и т.п.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS kv (

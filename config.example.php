@@ -109,8 +109,9 @@ return [
     'B24_DEAL_CATEGORY_STRICT' => '1',
 
     // Соответствие «стадия сделки Битрикс24 -> статус заказа RetailCRM».
-    // Формат: <STAGE_ID>:<код статуса>, через запятую. Коды ждём от клиента,
-    // пока воркер шлёт фиксированный статус (ORDER_STATUS в workerPushOrders.php).
+    // Формат: <STAGE_ID>:<символьный код статуса>, пары через запятую,
+    // например «C17:NEW:new,C17:WON:client-confirmed».
+    // Стадия с пустым кодом («C17:LOSE:») статус заказа не меняет.
     'B24_STAGE_TO_CRM_STATUS'   => '',
     'RETAILCRM_STATUS_FALLBACK' => 'new',
     // Пусто = строится инверсией B24_STAGE_TO_CRM_STATUS.

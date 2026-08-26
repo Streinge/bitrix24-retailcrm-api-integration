@@ -22,60 +22,121 @@ function loadEnv(string $path): array
 loadEnv(__DIR__ . '/.env');
 $urlBitrixApi = getenv('URL_INCOMING_BITRIX');
 
-$contacts = postJson($urlBitrixApi . "crm.contact.list", [
-    'filter' => ['UF_CRM_1787572401' => 45],
-    'select' => [
-        'ID',
-        'NAME',
-        'PHONE',
-        'ADDRESS',
-        'ADDRESS_CITY',
-        'ADDRESS_POSTAL_CODE',
-        'COMMENTS',
-        'UF_CRM_1787592753117',
-        'UF_CRM_1787592776882',
-        'UF_CRM_1787592879963',
-        'UF_CRM_1787592949305',
-        'UF_CRM_1787592965531',
-        'UF_CRM_1787592978713',
-        'UF_CRM_1787593119819',
-    ],
-    'order' => ['ID' => 'ASC'],
-    'start' => 0,
-    ])["data"]["result"] ?? [];
+// crm.contact.list отдаёт по 50 записей за раз, поэтому идём страницами:
+// в ответе есть next — с какого номера просить следующую порцию.
+$contacts = [];
+$start = 0;
 
+while (true) {
+    $page = postJson($urlBitrixApi . "crm.contact.list", [
+        'filter' => ['UF_CRM_1787572401' => 45],
+        'select' => [
+            'ID',
+            'NAME',
+            'PHONE',
+            'ADDRESS',
+            'ADDRESS_CITY',
+            'ADDRESS_POSTAL_CODE',
+            'COMMENTS',
+            'UF_CRM_1787592753117',
+            'UF_CRM_1787592776882',
+            'UF_CRM_1787592879963',
+            'UF_CRM_1787592949305',
+            'UF_CRM_1787592965531',
+            'UF_CRM_1787592978713',
+            'UF_CRM_1787593119819',
+        ],
+        'order' => ['ID' => 'ASC'],
+        'start' => $start,
+    ])["data"] ?? [];
+
+    $rows = $page["result"] ?? [];
+    $contacts = array_merge($contacts, $rows);
+
+    echo "Stranitsa s $start: polucheno " . count($rows) . ", vsego v portale " . ($page["total"] ?? '?') . "\n";
+
+    if (!isset($page["next"]) || $rows === []) {
+        break;
+    }
+    $start = $page["next"];
+    usleep(500 * 1000);
+}
+
+echo "Kontaktov k obrabotke: " . count($contacts) . "\n\n";
+
+$created = 0;
+$number  = 0;
 
 foreach ($contacts as $contact) {
+    $number++;
 
-if (in_array((string)$contact['ID'], ["819"])) {
+if (in_array((string)$contact['ID'], ["819", "821"])) {
     continue;
 }
 
-var_dump($contact);
+    // Повторяем, пока сделка не создастся: скрипт разовый и запускается руками,
+    // терять контакт из-за секундной ошибки портала незачем.
+    $attempt = 0;
+    while (true) {
+        $attempt++;
 
+        $fields = [
+            'fields' => [
+                'TITLE'                => $contact['NAME'],
+                'CONTACT_ID'           => $contact['ID'],
+                'CATEGORY_ID'          => 17,
+                'STAGE_ID'             => 'C17:NEW',
+                'UF_CRM_1787644841482' => $contact['UF_CRM_1787592753117'],
+                'UF_CRM_1787644852236' => $contact['UF_CRM_1787592776882'],
+                'UF_CRM_1787644862469' => $contact['UF_CRM_1787592879963'],
+                'UF_CRM_1787644871222' => $contact['UF_CRM_1787592949305'],
+                'UF_CRM_1787644885100' => $contact['UF_CRM_1787592965531'],
+                'UF_CRM_1787644891681' => $contact['UF_CRM_1787592978713'],
+                'UF_CRM_1787644902140' => $contact['UF_CRM_1787593119819'],
+            ],
+            'params' => ['REGISTER_SONET_EVENT' => 'N'],
+        ];
 
-$fields = [
-    'fields' => [
-        'TITLE'                => $contact['NAME'],
-        'CONTACT_ID'           => $contact['ID'],
-        'CATEGORY_ID'          => 17,
-        'STAGE_ID'             => 'C17:NEW',
-        'UF_CRM_1787644841482' => $contact['UF_CRM_1787592753117'],
-        'UF_CRM_1787644852236' => $contact['UF_CRM_1787592776882'],
-        'UF_CRM_1787644862469' => $contact['UF_CRM_1787592879963'],
-        'UF_CRM_1787644871222' => $contact['UF_CRM_1787592949305'],
-        'UF_CRM_1787644885100' => $contact['UF_CRM_1787592965531'],
-        'UF_CRM_1787644891681' => $contact['UF_CRM_1787592978713'],
-        'UF_CRM_1787644902140' => $contact['UF_CRM_1787593119819'],
-    ],
-    'params' => ['REGISTER_SONET_EVENT' => 'N'],
-];
-    var_dump(postJson($urlBitrixApi . "crm.deal.add", $fields));
+        $response = postJson($urlBitrixApi . "crm.deal.add", $fields);
+        $dealId   = $response['data']['result'] ?? null;
+
+        if ($dealId) {
+            $created++;
+            printf(
+                "[%d/%d] OK   kontakt %s (%s) -> sdelka %s%s\n",
+                $number,
+                count($contacts),
+                $contact['ID'],
+                $contact['NAME'],
+                $dealId,
+                $attempt > 1 ? " (s popytki $attempt)" : ''
+            );
+            break;
+        }
+
+        // Ошибка: показываем текст целиком и пробуем ещё раз.
+        $error = $response['error']
+            ?? trim(($response['data']['error'] ?? '') . ' ' . ($response['data']['error_description'] ?? ''));
+        if ($error === '') {
+            $error = 'HTTP ' . $response['code'] . ': ' . substr($response['body'], 0, 300);
+        }
+
+        printf(
+            "[%d/%d] OSHIBKA kontakt %s, popytka %d: %s\n         povtor cherez 5 sek, prervat - Ctrl+C\n",
+            $number,
+            count($contacts),
+            $contact['ID'],
+            $attempt,
+            $error
+        );
+        sleep(5);
+    }
+
     usleep(500 * 1000);
-    break;
 
 }
 
+echo "\nSozdano sdelok: $created iz " . count($contacts) . "\n";
 echo "Конец скрипта";
 
 
