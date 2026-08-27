@@ -23,9 +23,10 @@ const MAX_ATTEMPTS = 5;       // после стольких неудач соб
 const THROTTLE_US  = 500000;  // 0.5 сек между вызовами Битрикс24 = 2 запроса/сек
 const ORDER_STATUS = 'new';   // статус заказа, если стадия сделки не в таблице соответствия
 
-// Лог воркера: public/logs/worker1.log, worker2.log и так далее.
+// Лог воркера: public/logs/worker2.log, worker3.log и так далее.
 // Как только текущий файл дорос до LOG_MAX_BYTES, пишем в следующий по номеру.
-const LOG_INDEX     = 1;
+// LOG_INDEX — с какого номера начинать искать; руками его больше трогать не нужно.
+const LOG_INDEX     = 2;
 const LOG_MAX_BYTES = 1024 * 1024 * 1024;   // 1 ГБ
 
 // Пауза перед следующей попыткой: после 1-й неудачи 1 минута, после 2-й 10 минут,
@@ -157,7 +158,8 @@ foreach ($events as $event) {
 
         $products = getBitrixDealProducts($dealId);
         $contact  = empty($deal['CONTACT_ID']) ? [] : getBitrixContact((string)$deal['CONTACT_ID']);
-        $order    = buildOrder($dealId, $deal, $products, $contact);
+        $comments = getBitrixDealComments($dealId);
+        $order    = buildOrder($dealId, $deal, $products, $contact, $comments);
 
         // Отправляли эту сделку раньше — правим заказ, нет — создаём.
         $isCreate = findSentOrder($pdo, $dealId) === null;
@@ -244,6 +246,38 @@ function getBitrixContact(string $contactId): array
     return is_array($contact) ? $contact : [];
 }
 
+/**
+ * Комментарии таймлайна сделки одной строкой: от самого раннего к самому
+ * позднему, разделитель — «|». Метод отдаёт их в обратном порядке (CREATED DESC),
+ * поэтому список переворачиваем. Пустые комментарии (запись только с файлом)
+ * пропускаем, иначе в строке появлялись бы «||».
+ */
+function getBitrixDealComments(string $dealId): string
+{
+    $rows = callBitrix('crm.timeline.comment.list', [
+        'filter' => [
+            'ENTITY_ID'   => (int)$dealId,
+            'ENTITY_TYPE' => 'deal',
+        ],
+        'select' => ['ID', 'CREATED', 'AUTHOR_ID', 'COMMENT', 'FILES'],
+        'order'  => ['CREATED' => 'DESC'],
+    ]);
+
+    if (!is_array($rows)) {
+        return '';
+    }
+
+    $comments = [];
+    foreach (array_reverse($rows) as $row) {
+        $text = trim((string)($row['COMMENT'] ?? ''));
+        if ($text !== '') {
+            $comments[] = $text;
+        }
+    }
+
+    return implode('|', $comments);
+}
+
 /** Вызов метода Битрикс24. Возвращает result, на ошибке бросает исключение. */
 function callBitrix(string $method, array $params)
 {
@@ -268,8 +302,8 @@ function callBitrix(string $method, array $params)
 //  Заказ RetailCRM
 // =========================================================================
 
-/** Собирает тело заказа из сделки, её товаров и контакта. */
-function buildOrder(string $dealId, array $deal, array $products, array $contact): array
+/** Собирает тело заказа из сделки, её товаров, контакта и комментариев таймлайна. */
+function buildOrder(string $dealId, array $deal, array $products, array $contact, string $comments): array
 {
     $items = [];
     foreach ($products as $product) {
@@ -289,8 +323,8 @@ function buildOrder(string $dealId, array $deal, array $products, array $contact
         'patronymic'      => (string)($contact['SECOND_NAME'] ?? ''),
         'phone'           => (string)($contact['PHONE'][0]['VALUE'] ?? ''),
         'email'           => (string)($contact['EMAIL'][0]['VALUE'] ?? ''),
-        'customerComment' => (string)($deal['COMMENTS'] ?? ''),
-        'managerComment'  => (string)($deal['COMMENTS'] ?? ''),
+        'customerComment' => $comments,
+        'managerComment'  => $comments,
         // Состав заказа всегда берём из сделки целиком: колцентр — источник
         // правды. Убрали товар из сделки — он должен уйти и из заказа,
         // а RetailCRM удаляет всё, чего нет в items.
@@ -530,35 +564,95 @@ function callRetailCrm(string $url, array $form): array
 }
 
 /**
- * В какой файл писать: worker1.log, пока он меньше LOG_MAX_BYTES,
- * дальше worker2.log и так далее. Считаем один раз за запуск —
- * за 50 секунд работы файл на гигабайт не вырастет.
+ * Размер файла лога в байтах.
+ *
+ * filesize() не умеет файлы больше 2 ГБ на 32-битной сборке PHP: вместо числа
+ * возвращает false (или отрицательное). А сравнение «false < LOG_MAX_BYTES»
+ * в PHP ИСТИННО — из-за этого воркер считал переполненный файл пустым
+ * и продолжал в него писать, пока лог не дорос до 3 ГБ.
+ *
+ * Поэтому любой ответ, не похожий на нормальное число, трактуем как
+ * «файл заведомо больше лимита»: вернём LOG_MAX_BYTES, и вызывающий уйдёт
+ * на следующий номер.
  */
-function logFile(): string
+function logFileSize(string $path): int
 {
-    static $file = null;
+    if (!file_exists($path)) {
+        return 0;
+    }
+    $bytes = @filesize($path);
 
-    if ($file !== null) {
-        return $file;
+    return (is_int($bytes) && $bytes >= 0) ? $bytes : LOG_MAX_BYTES;
+}
+
+/**
+ * Первая строка нового файла лога: кто его начал, какая у PHP разрядность
+ * и что он думает о размере предыдущего файла. Если ротация снова сработает
+ * не так, разбираться не придётся — ответ будет прямо в начале файла.
+ * Пишется только в пустой файл, на объём лога не влияет.
+ *
+ * Возвращает, сколько байт записала.
+ */
+function logHeader(string $file, string $previous, int $size): int
+{
+    if ($size !== 0) {
+        return 0;
     }
 
-    if (!is_dir(LOG_DIR)) {
-        mkdir(LOG_DIR, 0775, true);
+    $note = 'nachat ' . basename($file) . ', PHP_INT_SIZE ' . PHP_INT_SIZE
+        . ', limit ' . LOG_MAX_BYTES . ' bayt';
+
+    if ($previous !== '') {
+        $note .= '; predydushchiy ' . basename($previous)
+            . ', filesize() = ' . var_export(@filesize($previous), true);
     }
 
-    $index = LOG_INDEX;
-    while (true) {
-        $candidate = LOG_DIR . '/worker' . $index . '.log';
-        if (!file_exists($candidate) || filesize($candidate) < LOG_MAX_BYTES) {
-            $file = $candidate;
-            return $file;
+    $line = sprintf("[%s] [--------] LOG: %s\n", date('Y-m-d H:i:s'), $note);
+    file_put_contents($file, $line, FILE_APPEND | LOCK_EX);
+
+    return strlen($line);
+}
+
+/**
+ * В какой файл писать строку длиной $length байт: worker<LOG_INDEX>.log, пока
+ * он меньше LOG_MAX_BYTES, дальше следующий по номеру.
+ *
+ * Размер спрашиваем у файловой системы только при переходе на новый файл,
+ * дальше ведём счётчик сами, прибавляя длину каждой записи. Так файл не
+ * проскочит лимит внутри одного запуска, даже если запуск окажется длинным.
+ */
+function logFile(int $length): string
+{
+    static $file  = null;
+    static $index = 0;
+    static $size  = 0;
+
+    if ($file === null) {
+        if (!is_dir(LOG_DIR)) {
+            mkdir(LOG_DIR, 0775, true);
         }
-        $index++;
+        $index = LOG_INDEX;
+        $file  = LOG_DIR . '/worker' . $index . '.log';
+        $size  = logFileSize($file);
+        $size += logHeader($file, '', $size);
     }
+
+    // while, а не if: подряд может стоять сколько угодно уже заполненных файлов.
+    while ($size + $length > LOG_MAX_BYTES) {
+        $previous = $file;
+        $index++;
+        $file = LOG_DIR . '/worker' . $index . '.log';
+        $size = logFileSize($file);
+        $size += logHeader($file, $previous, $size);
+    }
+
+    $size += $length;
+
+    return $file;
 }
 
 function writeLog(string $type, string $message, string $id = '--------'): void
 {
     $line = sprintf("[%s] [%s] %s: %s\n", date('Y-m-d H:i:s'), $id, $type, $message);
-    file_put_contents(logFile(), $line, FILE_APPEND | LOCK_EX);
+    file_put_contents(logFile(strlen($line)), $line, FILE_APPEND | LOCK_EX);
 }
