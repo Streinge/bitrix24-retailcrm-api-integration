@@ -23,10 +23,15 @@ const MAX_ATTEMPTS = 5;       // после стольких неудач соб
 const THROTTLE_US  = 500000;  // 0.5 сек между вызовами Битрикс24 = 2 запроса/сек
 const ORDER_STATUS = 'new';   // статус заказа, если стадия сделки не в таблице соответствия
 
-// Лог воркера: public/logs/worker2.log, worker3.log и так далее.
+// Лог воркера: public/logs/worker4.log, worker5.log и так далее.
 // Как только текущий файл дорос до LOG_MAX_BYTES, пишем в следующий по номеру.
-// LOG_INDEX — с какого номера начинать искать; руками его больше трогать не нужно.
-const LOG_INDEX     = 2;
+// LOG_INDEX — нижняя граница нумерации: если в каталоге уже лежат файлы
+// с бОльшим номером, воркер начинает с самого старшего из них. Руками
+// LOG_INDEX трогать не нужно.
+const LOG_INDEX     = 4;
+
+// Лимит на файл. Размер спрашивается у файловой системы ПЕРЕД КАЖДОЙ записью:
+// дорос до лимита — строка уходит уже в следующий по номеру файл.
 const LOG_MAX_BYTES = 1024 * 1024 * 1024;   // 1 ГБ
 
 // Пауза перед следующей попыткой: после 1-й неудачи 1 минута, после 2-й 10 минут,
@@ -151,10 +156,12 @@ foreach ($events as $event) {
         if ($funnel !== OUR_FUNNEL) {
             deleteEvent($pdo, $eventId);
             $dropped++;
-            writeLog('SKIP', "sdelka $dealId: voronka $funnel, nasha " . OUR_FUNNEL . ' - sobytie udaleno');
+            //writeLog('SKIP', "sdelka $dealId: voronka $funnel, nasha " . OUR_FUNNEL . ' - sobytie udaleno');
             echo "  UDALENO: chuzhaya voronka $funnel\n";
             continue;
         }
+
+        writeLog('OK', "sdelka $dealId nasha - obrabativaem");
 
         $products = getBitrixDealProducts($dealId);
         $contact  = empty($deal['CONTACT_ID']) ? [] : getBitrixContact((string)$deal['CONTACT_ID']);
@@ -212,7 +219,7 @@ $elapsed = round(microtime(true) - $startedAt, 1);
 
 if ($sent !== 0) {
     $total   = "otpravleno $sent, oshibok $failed, udaleno chuzhih $dropped, {$elapsed} sek";
-    writeLog('RUN', 'konets: ' . $total);
+    //writeLog('RUN', 'konets: ' . $total);
     echo "\nITOGO: $total\n";
 }
 
@@ -338,7 +345,7 @@ function buildOrder(string $dealId, array $deal, array $products, array $contact
         $order['status'] = STAGE_TO_STATUS[$stage];
         echo '  status zakaza: ' . STAGE_TO_STATUS[$stage] . " (stadiya $stage)\n";
     } else {
-        writeLog('WARN', "sdelka $dealId: stadiya '$stage' ne v B24_STAGE_TO_CRM_STATUS - status ne menyaem");
+        //writeLog('WARN', "sdelka $dealId: stadiya '$stage' ne v B24_STAGE_TO_CRM_STATUS - status ne menyaem");
         echo "  VNIMANIE: stadiya '$stage' ne v tablitse sootvetstviya, status ne menyaem\n";
     }
 
@@ -564,25 +571,64 @@ function callRetailCrm(string $url, array $form): array
 }
 
 /**
+ * Есть ли такой файл. Спрашиваем список каталога, а не stat().
+ *
+ * file_exists() и filesize() — обе поверх stat(), и на файле, размер которого
+ * не помещается в тип этой сборки PHP, обе врут: filesize() отдаёт false,
+ * а file_exists() — false, будто файла нет вовсе. Второе опаснее первого:
+ * «файла нет» для воркера значит «размер 0», и он спокойно дописывает
+ * в переполненный лог, сколько бы там ни было гигабайт. Именно так лимит
+ * и переставал работать. Чтение каталога stat не делает и такому не подвержено.
+ */
+function logFileExists(string $path): bool
+{
+    $names = @scandir(dirname($path));
+
+    return is_array($names) && in_array(basename($path), $names, true);
+}
+
+/**
  * Размер файла лога в байтах.
  *
- * filesize() не умеет файлы больше 2 ГБ на 32-битной сборке PHP: вместо числа
- * возвращает false (или отрицательное). А сравнение «false < LOG_MAX_BYTES»
- * в PHP ИСТИННО — из-за этого воркер считал переполненный файл пустым
- * и продолжал в него писать, пока лог не дорос до 3 ГБ.
- *
- * Поэтому любой ответ, не похожий на нормальное число, трактуем как
+ * Всё, что не похоже на нормальное число, при существующем файле трактуем как
  * «файл заведомо больше лимита»: вернём LOG_MAX_BYTES, и вызывающий уйдёт
- * на следующий номер.
+ * на следующий номер. Сравнение «false < LOG_MAX_BYTES» в PHP истинно —
+ * поэтому сырой ответ filesize() наружу не отдаём.
  */
 function logFileSize(string $path): int
 {
-    if (!file_exists($path)) {
+    if (!logFileExists($path)) {
         return 0;
     }
+
+    clearstatcache(true, $path);
     $bytes = @filesize($path);
 
     return (is_int($bytes) && $bytes >= 0) ? $bytes : LOG_MAX_BYTES;
+}
+
+/**
+ * С какого номера начинать поиск файла для записи: с самого старшего
+ * worker<N>.log, который уже лежит в каталоге, но не ниже LOG_INDEX.
+ *
+ * Зачем: во-первых, не стучимся stat-ом в десятки заполненных файлов на
+ * каждом запуске крона; во-вторых, забытый в коде LOG_INDEX не отправит
+ * воркер писать в старый файл, который уже давно переполнен.
+ */
+function logStartIndex(): int
+{
+    $index = LOG_INDEX;
+    $names = @scandir(LOG_DIR);
+
+    if (is_array($names)) {
+        foreach ($names as $name) {
+            if (preg_match('/^worker(\d+)\.log$/', $name, $m) && (int)$m[1] > $index) {
+                $index = (int)$m[1];
+            }
+        }
+    }
+
+    return $index;
 }
 
 /**
@@ -604,7 +650,8 @@ function logHeader(string $file, string $previous, int $size): int
 
     if ($previous !== '') {
         $note .= '; predydushchiy ' . basename($previous)
-            . ', filesize() = ' . var_export(@filesize($previous), true);
+            . ', filesize() = ' . var_export(@filesize($previous), true)
+            . ', file_exists() = ' . var_export(@file_exists($previous), true);
     }
 
     $line = sprintf("[%s] [--------] LOG: %s\n", date('Y-m-d H:i:s'), $note);
@@ -614,41 +661,47 @@ function logHeader(string $file, string $previous, int $size): int
 }
 
 /**
- * В какой файл писать строку длиной $length байт: worker<LOG_INDEX>.log, пока
+ * В какой файл писать строку длиной $length байт: worker<N>.log, пока
  * он меньше LOG_MAX_BYTES, дальше следующий по номеру.
  *
- * Размер спрашиваем у файловой системы только при переходе на новый файл,
- * дальше ведём счётчик сами, прибавляя длину каждой записи. Так файл не
- * проскочит лимит внутри одного запуска, даже если запуск окажется длинным.
+ * Размер спрашивается у файловой системы перед КАЖДОЙ записью (в logFileSize()
+ * стоит clearstatcache, иначе PHP отдавал бы размер, запомненный при первом
+ * обращении). Счётчика в памяти нет намеренно: он врёт, если файл трогали
+ * снаружи — например, почистили или подменили между запусками крона.
+ *
+ * В памяти держим только номер файла, и то как отправную точку поиска:
+ * стучаться stat-ом в десяток заполненных файлов на каждой строке не нужно.
  */
 function logFile(int $length): string
 {
-    static $file  = null;
     static $index = 0;
-    static $size  = 0;
 
-    if ($file === null) {
+    if ($index === 0) {
         if (!is_dir(LOG_DIR)) {
             mkdir(LOG_DIR, 0775, true);
         }
-        $index = LOG_INDEX;
+        $index = logStartIndex();
+    }
+
+    // Цикл, а не одна проверка: подряд может стоять сколько угодно
+    // уже заполненных файлов.
+    $previous = '';
+    while (true) {
         $file  = LOG_DIR . '/worker' . $index . '.log';
         $size  = logFileSize($file);
-        $size += logHeader($file, '', $size);
-    }
+        $empty = $size === 0;
+        $size += logHeader($file, $previous, $size);
 
-    // while, а не if: подряд может стоять сколько угодно уже заполненных файлов.
-    while ($size + $length > LOG_MAX_BYTES) {
+        // Условие «$empty»: строка длиннее лимита не влезет ни в какой файл,
+        // и без этой оговорки воркер плодил бы пустые файлы до бесконечности.
+        // Лучше одна строка сверх лимита, чем зависший цикл.
+        if ($size + $length <= LOG_MAX_BYTES || $empty) {
+            return $file;
+        }
+
         $previous = $file;
         $index++;
-        $file = LOG_DIR . '/worker' . $index . '.log';
-        $size = logFileSize($file);
-        $size += logHeader($file, $previous, $size);
     }
-
-    $size += $length;
-
-    return $file;
 }
 
 function writeLog(string $type, string $message, string $id = '--------'): void

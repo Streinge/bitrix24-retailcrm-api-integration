@@ -19,3 +19,15 @@ public/logs/*.log.*
 
 # Отчёты запусков и карты соответствий
 var/
+
+# Отчёт диагностики логов
+logs/logsStatus.txt
+
+# Выгрузки каталога и сверки по нему
+raw_goods.xlsx
+bitrixGoods.json
+goods_diff.json
+goods_offers.json
+newBitrixGoods.txt
+newBitrixGoods.json
+goods_diff_after.json
