@@ -6,6 +6,7 @@ config.php
 clients*.json
 goods.xlsx
 goods_with_prices.xlsx
+*.xlsx
 goods.json
 ids.json
 goods.legacy.json

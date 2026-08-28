@@ -28,7 +28,7 @@ const ORDER_STATUS = 'new';   // статус заказа, если стади�
 // LOG_INDEX — нижняя граница нумерации: если в каталоге уже лежат файлы
 // с бОльшим номером, воркер начинает с самого старшего из них. Руками
 // LOG_INDEX трогать не нужно.
-const LOG_INDEX     = 4;
+const LOG_INDEX     = 5;
 
 // Лимит на файл. Размер спрашивается у файловой системы ПЕРЕД КАЖДОЙ записью:
 // дорос до лимита — строка уходит уже в следующий по номеру файл.
@@ -689,6 +689,7 @@ function logFile(int $length): string
     while (true) {
         $file  = LOG_DIR . '/worker' . $index . '.log';
         $size  = logFileSize($file);
+        file_put_contents(__DIR__ . "/logSize.log", '$size: ' . (string) $size . PHP_EOL, 8);
         $empty = $size === 0;
         $size += logHeader($file, $previous, $size);
 
