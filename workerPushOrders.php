@@ -312,15 +312,28 @@ function callBitrix(string $method, array $params)
 /** Собирает тело заказа из сделки, её товаров, контакта и комментариев таймлайна. */
 function buildOrder(string $dealId, array $deal, array $products, array $contact, string $comments): array
 {
+    
+    // Статус заказа ведёт колцентр: стадия сделки -> статус RetailCRM (config.php).
+    $stage = (string)($deal['STAGE_ID'] ?? '');
+
     $items = [];
     foreach ($products as $product) {
         // offer не передаём: у товаров с вариантами внешний ID неоднозначен,
         // а productName + initialPrice дают верную сумму в любом случае.
-        $items[] = [
+
+        $item = [
             'productName'  => $product['PRODUCT_NAME'],
             'initialPrice' => (float)$product['PRICE'],
             'quantity'     => (float)$product['QUANTITY'],
         ];
+
+        // Если заказ подтвержден то по правилам перемещения надо товар передавать в статус в резерве.
+        // Иначе возвращается ошибка про циклическую смену статусов.
+        if (STAGE_TO_STATUS[$stage] === "podtverzhden") {
+            $item['status'] = "in-reserve";
+        }
+
+        $items[] = $item;
     }
 
     $order = [
@@ -338,16 +351,7 @@ function buildOrder(string $dealId, array $deal, array $products, array $contact
         'items'           => $items,
     ];
 
-    // Статус заказа ведёт колцентр: стадия сделки -> статус RetailCRM (config.php).
-    $stage = (string)($deal['STAGE_ID'] ?? '');
 
-    // Если заказ подтвержден то по правилам перемещения надо товар передавать в статус в резерве.
-    // Иначе возвращается ошибка про циклическую смену статусов.
-    if (STAGE_TO_STATUS[$stage] === "podtverzhden") {
-        foreach ($order['items'] as $item) {
-            $item['status'] = "in-reserve";
-        }
-    }
 
     if (isset(STAGE_TO_STATUS[$stage])) {
         $order['status'] = STAGE_TO_STATUS[$stage];
