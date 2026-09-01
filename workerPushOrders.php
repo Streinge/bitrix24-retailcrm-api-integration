@@ -341,6 +341,14 @@ function buildOrder(string $dealId, array $deal, array $products, array $contact
     // Статус заказа ведёт колцентр: стадия сделки -> статус RetailCRM (config.php).
     $stage = (string)($deal['STAGE_ID'] ?? '');
 
+    // Если заказ подтвержден то по правилам перемещения надо товар передавать в статус в резерве.
+    // Иначе возвращается ошибка про циклическую смену статусов.
+    if (STAGE_TO_STATUS[$stage] === "podtverzhden") {
+        foreach ($order['items'] as $item) {
+            $item['status'] = "in-reserve";
+        }
+    }
+
     if (isset(STAGE_TO_STATUS[$stage])) {
         $order['status'] = STAGE_TO_STATUS[$stage];
         echo '  status zakaza: ' . STAGE_TO_STATUS[$stage] . " (stadiya $stage)\n";

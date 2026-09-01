@@ -17,6 +17,7 @@ clientsWithIdPretty.json
 # Логи вебхука: содержат application_token и данные сделок
 public/logs/*.log
 public/logs/*.log.*
+*.log
 
 # Отчёты запусков и карты соответствий
 var/
